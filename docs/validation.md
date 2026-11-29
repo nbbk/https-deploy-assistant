@@ -23,9 +23,14 @@ CF浏览器验收早于最后一处仅服务器恢复状态轮询修正；共享
 
 核心审查总体通过，恢复升级修复已由不同实例独立复核。最终发布仍需对照实际提交及包内BUILD-INFO/SHA256，不能用本页候选记录代替包验档。
 
+## GitHub CI与真实Linux安装
+
+2026-11-29，[CI运行46229305154](https://github.com/nbbk/https-deploy-assistant/actions/runs/46229305154)整体成功，`test`、`cloudflare`、`linux-install`三项均通过。对应代码提交为 `3545bd9801d22f2e8af53bfefe827c13df6534d6`。
+
+`linux-install`在GitHub标准Ubuntu24.04临时运行器上实际完成安装、HTTP登录、systemd服务及Caddy重启、更新和卸载检查。该结果验证真实Linux安装流程，不代表全部Linux发行版或公网证书签发均已验收；测试未配置真实域名或调用公网CA。
+
 ## 尚未完成的外部环境验证
 
-- **真实Linux安装CI待执行**：仓库公开推送后，GitHub标准Ubuntu24.04 runner将实际运行安装、登录、重启、更新、卸载验收。当前仅Shell语法和模拟合同，不写成Linux实机通过；运行后补充准确链接与结论。
 - Cloudflare公网Worker部署、真实Custom Domain绑定及免费方案CPU用量尚未实测。本地workerd与Wrangler dry-run不能代替这些结论。
 - 新增DNS服务商及阿里云使用官方协议/签名合同测试，没有真实账号逐家验收。
 - 本地存储有隔离文件操作验证；七牛Kodo、R2、S3远程通道使用HTTP合同测试，未用真实存储账号读写验收。

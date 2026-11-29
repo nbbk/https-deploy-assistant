@@ -16,7 +16,6 @@
   "boundaries": [
     "No public Worker deployment or free CPU quota measurement",
     "S3 and new DNS providers use protocol tests, not live accounts",
-    "Linux install awaits GitHub hosted runner",
     "Final Go logging test/vet was run by owner and independently reviewed; final real browser rebuilt here",
     "CF browser precedes final Go-only restore status polling fix; shared UI unit tests and final Go browser cover that change",
     "Cancel and interrupted resume use contract/unit regressions, not public bindings E2E"
@@ -56,6 +55,19 @@
     "web/tests/core.test.cjs": "99742631603f8578cadb9ca2b9569e136c57b19b5be7c75e364f1c810ede2670",
     "wrangler.jsonc": "d850d98775c93748ef3638e2de803bbff1c30534ab12a2ff5d8d2033640020f4"
   },
-  "linuxNativeCI": "pending GitHub-hosted execution",
+  "linuxNativeCI": {
+    "conclusion": "success",
+    "testDate": "2026-11-29",
+    "runId": "46229305154",
+    "url": "https://github.com/nbbk/https-deploy-assistant/actions/runs/46229305154",
+    "codeCommit": "3545bd9801d22f2e8af53bfefe827c13df6534d6",
+    "jobs": {
+      "test": "success",
+      "cloudflare": "success",
+      "linux-install": "success"
+    },
+    "runner": "ubuntu-24.04",
+    "scope": "Real systemd installation, HTTP login, service/Caddy restart, update and uninstall on disposable GitHub-hosted runner; no real domain or public CA"
+  },
   "coreReview": "GO; separate restore escalation review PASS; release gate tracked separately"
 }
