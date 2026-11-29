@@ -5,10 +5,10 @@
 ## 可以做什么
 
 - 管理后台：登录、站点草稿、应用任务、DNS连接、诊断、管理员改密。
-- 自动 DNS：Cloudflare、阿里云 DNS 的指定区域 A/AAAA 记录；只管理工具创建的记录，不覆盖现有第三方记录。
+- 自动 DNS：Cloudflare、阿里云、腾讯DNSPod、华为云、火山引擎、AWS Route53、DigitalOcean、Hetzner、Porkbun、GoDaddy 的区域 A/AAAA 记录；只管理工具创建的记录，不覆盖现有第三方记录。
 - 自动 HTTPS：Caddy 使用 HTTP-01/TLS-ALPN 申请和续期；需要公网 DNS 正确、80/443 可达。首版不支持通配符或 DNS-01。
 - 代理：WebSocket、可选 SSE 流式传输、多个独立域名，瑜伽模板保留 API/场馆头/上传路由并限制敏感路径。
-- 网关备份：网页下载、上传检查；CLI 恢复到新目录，包含本网关配置、加密凭据及恢复主密钥、Caddy 证书私钥。不包含被代理应用的数据库和文件。
+- 网关备份：网页下载、上传检查、确认恢复及迁移；CLI离线恢复作为维护兜底，包含本网关配置、加密凭据及恢复主密钥、Caddy 证书私钥。不包含被代理应用的数据库和文件。
 
 ## 安装与使用
 
@@ -35,7 +35,7 @@ node --test web/tests/core.test.cjs
 python3 scripts/build-release.py
 ```
 
-`.github/workflows/ci.yml` 可手动运行测试；`release.yml` 可手动构建各平台安装包，产物保留一天。工作流不会改仓库可见性，不自动部署、发布 Release 或接触 DNS。正式包不含 `.local`、开发测试状态、真实域名/云凭据或聊天数据。
+`.github/workflows/ci.yml` 可手动运行测试；`release.yml` 可手动构建各平台安装包并发布Releases，失败诊断产物保留一天。Cloudflare原生Git连接负责云版自动更新；安装包发布工作流默认手动触发，可选标签自动发布。工作流不改仓库可见性，不接触真实DNS凭据。正式包不含 `.local`、开发测试状态、真实域名/云凭据或聊天数据。
 
 源码目录 `.local/` 仅存放开发工具、隔离测试和证据，`dist/` 为发行产物，均不纳入 Git。仓库可以发布纯源码；部署后生成的数据目录和网关备份包含秘密，不能提交或公开。
 
@@ -44,3 +44,15 @@ python3 scripts/build-release.py
 提供 Linux amd64/arm64 部署包和 Windows amd64 本地验证包；正式安装目标是 Linux systemd。Windows 下使用隔离 Caddy 本地 CA 完成真实 TLS/代理/恢复测试，不安装测试根证书到系统信任库。本次已使用用户授权区域中的独立随机子域完成 Cloudflare 真实 A/AAAA 生命周期，并清理全部测试记录、临时凭据和测试数据库。阿里云 DNS 仅做协议合同测试；Pebble 完成真实 HTTP-01 与自动续期，但没有签发公网受信任证书。Linux systemd 安装仍未在真实 Linux 主机执行，交叉编译与模拟合同测试不等于实机部署。
 
 瑜伽模板不会自动修改瑜伽内部 Nginx。若旧版内部 Nginx 覆盖 `X-Forwarded-Proto`，需按兼容教程检查应用的 `APP_URL` 与内部代理配置，不能仅靠外层网关修正。
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/nbbk/https-deploy-assistant)
+
+按钮使用完整仓库；首次需要登录Cloudflare/GitHub并填写自己的Secrets。公开仓库推送完成后入口生效。
+
+## 两种部署
+
+- [自有服务器一键安装](docs/one-click.md)：Go + SQLite + Caddy。
+- [Cloudflare免费方案及GitHub自动部署](docs/cloudflare-deployment.md)：Workers + D1，须遵守免费额度和CF区域条件。
+- [每家DNS服务商如何获取与填写凭据](docs/providers.md)。
+
+安装包从本仓库Releases获取；发布完成前不要运行指向未发布版本的下载命令。

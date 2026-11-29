@@ -1,0 +1,262 @@
+{
+  "version": 1,
+  "providers": [
+    {
+      "id": "cloudflare",
+      "label": "Cloudflare",
+      "zoneIdRequired": false,
+      "fields": [
+        {
+          "key": "apiToken",
+          "label": "apiToken",
+          "secret": true,
+          "required": true,
+          "help": "从下方官方凭据控制台获取；不会回显已保存值"
+        }
+      ],
+      "consoleUrl": "https://dash.cloudflare.com/profile/api-tokens",
+      "docsUrl": "https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/",
+      "permissionHelp": "DNS Edit 和 Zone Read，限制为指定区域",
+      "limitations": [
+        "CF版免费自定义域名需在Cloudflare活动区域内；其他服务商解析管理不等于可绑定Worker域名"
+      ]
+    },
+    {
+      "id": "alidns",
+      "label": "阿里云 DNS",
+      "zoneIdRequired": false,
+      "fields": [
+        {
+          "key": "accessKeyId",
+          "label": "accessKeyId",
+          "secret": true,
+          "required": true,
+          "help": "从下方官方凭据控制台获取；不会回显已保存值"
+        },
+        {
+          "key": "accessKeySecret",
+          "label": "accessKeySecret",
+          "secret": true,
+          "required": true,
+          "help": "从下方官方凭据控制台获取；不会回显已保存值"
+        }
+      ],
+      "consoleUrl": "https://ram.console.aliyun.com/users",
+      "docsUrl": "https://help.aliyun.com/zh/dns/api-alidns-2015-01-09-overview",
+      "permissionHelp": "RAM 子账号指定域名查询与记录增删改",
+      "limitations": [
+        "CF版免费自定义域名需在Cloudflare活动区域内；其他服务商解析管理不等于可绑定Worker域名"
+      ]
+    },
+    {
+      "id": "dnspod",
+      "label": "腾讯云 DNSPod",
+      "zoneIdRequired": false,
+      "fields": [
+        {
+          "key": "secretId",
+          "label": "secretId",
+          "secret": true,
+          "required": true,
+          "help": "从下方官方凭据控制台获取；不会回显已保存值"
+        },
+        {
+          "key": "secretKey",
+          "label": "secretKey",
+          "secret": true,
+          "required": true,
+          "help": "从下方官方凭据控制台获取；不会回显已保存值"
+        }
+      ],
+      "consoleUrl": "https://console.cloud.tencent.com/cam/capi",
+      "docsUrl": "https://cloud.tencent.com/document/product/1427/56155",
+      "permissionHelp": "CAM 子账号 DNSPod 指定域名记录权限",
+      "limitations": [
+        "CF版免费自定义域名需在Cloudflare活动区域内；其他服务商解析管理不等于可绑定Worker域名"
+      ]
+    },
+    {
+      "id": "huaweicloud",
+      "label": "华为云 DNS",
+      "zoneIdRequired": true,
+      "fields": [
+        {
+          "key": "accessKeyId",
+          "label": "accessKeyId",
+          "secret": true,
+          "required": true,
+          "help": "从下方官方凭据控制台获取；不会回显已保存值"
+        },
+        {
+          "key": "secretAccessKey",
+          "label": "secretAccessKey",
+          "secret": true,
+          "required": true,
+          "help": "从下方官方凭据控制台获取；不会回显已保存值"
+        }
+      ],
+      "consoleUrl": "https://console.huaweicloud.com/iam/",
+      "docsUrl": "https://support.huaweicloud.com/api-dns/dns_api_70002.html",
+      "permissionHelp": "IAM 指定公网Zone查询和recordset管理",
+      "limitations": [
+        "CF版免费自定义域名需在Cloudflare活动区域内；其他服务商解析管理不等于可绑定Worker域名"
+      ]
+    },
+    {
+      "id": "volcengine",
+      "label": "火山引擎 DNS",
+      "zoneIdRequired": true,
+      "fields": [
+        {
+          "key": "accessKeyId",
+          "label": "accessKeyId",
+          "secret": true,
+          "required": true,
+          "help": "从下方官方凭据控制台获取；不会回显已保存值"
+        },
+        {
+          "key": "secretAccessKey",
+          "label": "secretAccessKey",
+          "secret": true,
+          "required": true,
+          "help": "从下方官方凭据控制台获取；不会回显已保存值"
+        }
+      ],
+      "consoleUrl": "https://console.volcengine.com/iam/keymanage/",
+      "docsUrl": "https://docs.volcengine.com/docs/TrafficRouteDNSSuite/APIlist",
+      "permissionHelp": "IAM 指定域名DNS记录管理",
+      "limitations": [
+        "CF版免费自定义域名需在Cloudflare活动区域内；其他服务商解析管理不等于可绑定Worker域名"
+      ]
+    },
+    {
+      "id": "route53",
+      "label": "AWS Route 53",
+      "zoneIdRequired": true,
+      "fields": [
+        {
+          "key": "accessKeyId",
+          "label": "accessKeyId",
+          "secret": true,
+          "required": true,
+          "help": "从下方官方凭据控制台获取；不会回显已保存值"
+        },
+        {
+          "key": "secretAccessKey",
+          "label": "secretAccessKey",
+          "secret": true,
+          "required": true,
+          "help": "从下方官方凭据控制台获取；不会回显已保存值"
+        },
+        {
+          "key": "sessionToken",
+          "label": "sessionToken",
+          "secret": true,
+          "required": false,
+          "help": "临时凭据使用时必填，长期凭据留空"
+        }
+      ],
+      "consoleUrl": "https://console.aws.amazon.com/iam/",
+      "docsUrl": "https://docs.aws.amazon.com/Route53/latest/APIReference/API_ChangeResourceRecordSets.html",
+      "permissionHelp": "GetHostedZone、ListResourceRecordSets、ChangeResourceRecordSets 限定HostedZone",
+      "limitations": [
+        "CF版免费自定义域名需在Cloudflare活动区域内；其他服务商解析管理不等于可绑定Worker域名"
+      ]
+    },
+    {
+      "id": "digitalocean",
+      "label": "DigitalOcean",
+      "zoneIdRequired": false,
+      "fields": [
+        {
+          "key": "apiToken",
+          "label": "apiToken",
+          "secret": true,
+          "required": true,
+          "help": "从下方官方凭据控制台获取；不会回显已保存值"
+        }
+      ],
+      "consoleUrl": "https://cloud.digitalocean.com/account/api/tokens",
+      "docsUrl": "https://docs.digitalocean.com/reference/api/reference/domain-records/",
+      "permissionHelp": "domain read/create/update/delete",
+      "limitations": [
+        "CF版免费自定义域名需在Cloudflare活动区域内；其他服务商解析管理不等于可绑定Worker域名"
+      ]
+    },
+    {
+      "id": "hetzner",
+      "label": "Hetzner Cloud DNS",
+      "zoneIdRequired": false,
+      "fields": [
+        {
+          "key": "apiToken",
+          "label": "apiToken",
+          "secret": true,
+          "required": true,
+          "help": "从下方官方凭据控制台获取；不会回显已保存值"
+        }
+      ],
+      "consoleUrl": "https://console.hetzner.com/",
+      "docsUrl": "https://docs.hetzner.cloud/reference/cloud",
+      "permissionHelp": "项目API Token Read & Write；使用新Cloud API",
+      "limitations": [
+        "CF版免费自定义域名需在Cloudflare活动区域内；其他服务商解析管理不等于可绑定Worker域名"
+      ]
+    },
+    {
+      "id": "porkbun",
+      "label": "Porkbun",
+      "zoneIdRequired": false,
+      "fields": [
+        {
+          "key": "apiKey",
+          "label": "apiKey",
+          "secret": true,
+          "required": true,
+          "help": "从下方官方凭据控制台获取；不会回显已保存值"
+        },
+        {
+          "key": "secretApiKey",
+          "label": "secretApiKey",
+          "secret": true,
+          "required": true,
+          "help": "从下方官方凭据控制台获取；不会回显已保存值"
+        }
+      ],
+      "consoleUrl": "https://porkbun.com/account/api",
+      "docsUrl": "https://porkbun.com/api/json/v3/documentation",
+      "permissionHelp": "创建API密钥并为具体域名开启API Access",
+      "limitations": [
+        "CF版免费自定义域名需在Cloudflare活动区域内；其他服务商解析管理不等于可绑定Worker域名"
+      ]
+    },
+    {
+      "id": "godaddy",
+      "label": "GoDaddy",
+      "zoneIdRequired": false,
+      "fields": [
+        {
+          "key": "apiKey",
+          "label": "apiKey",
+          "secret": true,
+          "required": true,
+          "help": "从下方官方凭据控制台获取；不会回显已保存值"
+        },
+        {
+          "key": "apiSecret",
+          "label": "apiSecret",
+          "secret": true,
+          "required": true,
+          "help": "从下方官方凭据控制台获取；不会回显已保存值"
+        }
+      ],
+      "consoleUrl": "https://developer.godaddy.com/keys",
+      "docsUrl": "https://developer.godaddy.com/doc/endpoint/domains",
+      "permissionHelp": "Production API Key；域名在账号且使用GoDaddy权威DNS",
+      "limitations": [
+        "CF版免费自定义域名需在Cloudflare活动区域内；其他服务商解析管理不等于可绑定Worker域名",
+        "API权限政策以控制台为准；v1兼容API"
+      ]
+    }
+  ]
+}

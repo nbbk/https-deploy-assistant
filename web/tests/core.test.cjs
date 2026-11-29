@@ -95,7 +95,7 @@ test("editing provider with empty fields never sends stored placeholder secrets"
       apiToken: "",
     }),
   );
-  assert.deepEqual(payload.credentials, {});
+  assert.equal(payload.credentials, undefined);
 });
 test("provider switching never serializes credentials for previous provider", () => {
   const cloudflare = C.providerPayload(
@@ -122,3 +122,99 @@ test("provider switching never serializes credentials for previous provider", ()
 });
 test("unknown backend enum is not exposed as confusing raw internal code", () =>
   assert.equal(C.label("some_internal_failure"), "未知状态"));
+
+test("catalog-driven provider serializes only visible declared keys", () => {
+  const f = new FormData();
+  f.set("type", "route53");
+  f.append("credentialKey", "accessKeyId");
+  f.append("credentialKey", "secretAccessKey");
+  f.set("accessKeyId", "id");
+  f.set("secretAccessKey", "secret");
+  f.set("apiToken", "stale");
+  assert.deepEqual(C.providerPayload(f).credentials, {
+    accessKeyId: "id",
+    secretAccessKey: "secret",
+  });
+});
+test("Cloudflare host binding does not require a server IP", () => {
+  assert.equal(
+    C.validateSite(
+      {
+        name: "edge",
+        domains: ["app.example.com"],
+        upstream: "https://origin.example.com",
+        providerId: "p",
+        ipv4: "",
+        ipv6: "",
+      },
+      "cloudflare",
+    ),
+    "",
+  );
+});
+
+test("restore UI resumes expired work but waits for active task or domain lease", () => {
+  const pending = { state: "pending", lease: 50 };
+  assert.equal(C.restoreControls(pending, null, 100).resume, true);
+  assert.equal(
+    C.restoreControls({ ...pending, lease: 150 }, null, 100).resume,
+    false,
+  );
+  assert.equal(C.restoreControls(pending, { lease: 150 }, 100).resume, false);
+  assert.equal(C.restoreControls(pending, { lease: 50 }, 100).resume, true);
+  assert.equal(C.restoreControls({ state: "failed" }, null, 100).resume, false);
+});
+test("stopping restore preserves a clear idle boundary and does not imply rollback", () => {
+  assert.equal(C.restoreControls({ state: "failed" }, null, 100).cancel, true);
+  assert.equal(
+    C.restoreControls({ state: "pending", lease: 150 }, null, 100).cancel,
+    false,
+  );
+  assert.equal(
+    C.restoreControls({ state: "pending" }, { lease: 50 }, 100).cancel,
+    false,
+  );
+  assert.equal(
+    C.restoreControls({ state: "cancelled" }, null, 100).resume,
+    false,
+  );
+  assert.equal(
+    C.restoreControls({ state: "completed" }, null, 100).cancel,
+    false,
+  );
+});
+
+test("logging client uses authenticated read and bounded completed-job clear contract", () => {
+  const source = require("node:fs").readFileSync(
+    require("node:path").join(__dirname, "../app.js"),
+    "utf8",
+  );
+  assert.match(source, /api\("\/logging"\)/);
+  assert.match(source, /api\("\/jobs\/clear", \{\s*method:\s*"POST"/);
+  assert.match(source, /Windows 或自定义安装需以实际运行环境为准/);
+});
+
+test("restore terminal transition refreshes cached sites once, without idle refresh", () => {
+  for (const state of ["completed", "failed", "cancelled", "needs_edit"]) {
+    assert.equal(C.restoreFinished("pending", state), true);
+    assert.equal(C.restoreFinished(state, state), false);
+  }
+  assert.equal(C.restoreFinished("pending", "pending"), false);
+});
+
+test("an accepted restore keeps waiting for its own status, not an absent or older result", () => {
+  assert.equal(C.restoreResultMatches(null, "current"), false);
+  assert.equal(C.restoreResultMatches({}, "current"), false);
+  assert.equal(
+    C.restoreResultMatches({ id: "older", state: "succeeded" }, "current"),
+    false,
+  );
+  assert.equal(
+    C.restoreResultMatches({ id: "current", state: "running" }, "current"),
+    true,
+  );
+  assert.equal(
+    C.restoreResultMatches({ id: "current", state: "succeeded" }, "current"),
+    true,
+  );
+});

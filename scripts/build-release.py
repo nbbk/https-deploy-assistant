@@ -90,11 +90,11 @@ def main():
     # Explicit source allowlist: excludes .git/.local/dist and every runtime key/database/backup.
     source_name = 'https-deploy-assistant-' + version + '-source'
     source_files = list(ROOT.glob('*.go'))
-    for filename in ('go.mod', 'go.sum', '.gitignore', 'README.md', 'API.md', 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md'):
+    for filename in ('go.mod', 'go.sum', 'package.json', 'package-lock.json', 'wrangler.jsonc', '.dev.vars.example', '.env.example', '.gitignore', 'README.md', 'API.md', 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md'):
         if (ROOT / filename).is_file(): source_files.append(ROOT / filename)
-    for folder in ('web', 'docs', 'scripts', 'tests', '.github'):
+    for folder in ('web', 'docs', 'scripts', 'tests', '.github', 'providers', 'cloudflare'):
         if (ROOT / folder).is_dir():
-            source_files.extend(p for p in (ROOT / folder).rglob('*') if p.is_file() and '__pycache__' not in p.parts and p.suffix != '.pyc')
+            source_files.extend(p for p in (ROOT / folder).rglob('*') if p.is_file() and not any(part in ('__pycache__', 'node_modules', '.wrangler', '.local', 'dist', '.git', 'coverage') for part in p.relative_to(ROOT).parts) and p.suffix not in ('.pyc', '.db', '.sqlite', '.key', '.pem') and (not p.name.startswith(('.env', '.dev.vars')) or p.relative_to(ROOT).as_posix() in ('cloudflare/.dev.vars.example', 'cloudflare/.env.example')))
     source_artifact = args.output / (source_name + '.tar.gz')
     with tarfile.open(source_artifact, 'w:gz') as archive:
         metadata = (json.dumps(dict(build_info, target='source'), indent=2) + '\n').encode()

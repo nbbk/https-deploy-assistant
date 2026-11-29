@@ -1,0 +1,11 @@
+{
+  "passed": [
+    "install verified package dispatch",
+    "update verified package dispatch",
+    "dependency bootstrap preserves release version after os-release",
+    "checksum mismatch prevents execution",
+    "repository traversal rejected",
+    "version traversal rejected"
+  ],
+  "scope": "real bootstrap script with simulated Linux/root/network only; not OS install"
+}

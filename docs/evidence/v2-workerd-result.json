@@ -1,0 +1,24 @@
+{
+  "checks": [
+    "unauthenticated blocked",
+    "access key login",
+    "GET cannot apply restore",
+    "GET cannot resume restore",
+    "10 provider catalog",
+    "storage API authenticated",
+    "backup plan API authenticated",
+    "provider encrypted and masked",
+    "site draft",
+    "private upstream blocked",
+    "referenced provider retained",
+    "native applied snapshot present",
+    "portable backup complete credentials",
+    "backup inspect",
+    "transactional restore",
+    "restore invalidates old session"
+  ],
+  "passed": 16,
+  "failed": 0,
+  "runtime": "real workerd and D1",
+  "cloudDeployment": false
+}

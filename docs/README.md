@@ -1,11 +1,17 @@
 # 使用文档
 
-本项目是独立的 HTTPS 网关管理器，不安装或修改瑜伽系统，也不代替应用数据库备份。
+本项目管理HTTPS入口、DNS和网关配置，不代替业务数据库备份。
 
-1. [安装、首次登录与升级](installation.md)
-2. [自动 DNS 与证书](dns-and-https.md)
-3. [瑜伽及通用站点配置](templates.md)
-4. [备份、迁移、日志和故障处理](operations.md)
-5. [测试和交付边界](validation.md)
+| 任务 | 教程 |
+| --- | --- |
+| 自有服务器一键安装/更新 | [一键入口](one-click.md)、[包安装和首次登录](installation.md) |
+| Cloudflare免费部署/GitHub自动更新 | [Cloudflare部署](cloudflare-deployment.md) |
+| DNS密钥怎么取、表单怎么填 | [10家服务商教程](providers.md)、[DNS与证书](dns-and-https.md) |
+| 本地/七牛/R2/S3备份位置 | [存储配置](backup-storage.md) |
+| 网页备份、恢复、搬家 | [备份迁移](backup-migration.md) |
+| 日志、服务重启、命令行恢复兜底 | [运营维护](operations.md) |
+| 瑜伽与其他业务反代规则 | [模板配置](templates.md) |
+| GitHub测试与安装包发布 | [手动/自动发布](github-release.md) |
+| 已验证内容与边界 | [验证记录](validation.md) |
 
-日常流程：安装 → SSH 隧道登录 → 配置 DNS 连接 → 添加域名和上游 → 应用 → 检查 HTTPS。所有公网域名、IP 和云凭据由部署者填写；示例使用保留域名，不预置任何真实业务配置。
+日常流程：选择部署模式 → 登录 → 配置DNS → 添加网站上游 → 应用 → 检查HTTPS。示例域名不代表已配置的真实网站。

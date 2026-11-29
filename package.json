@@ -1,0 +1,25 @@
+{
+  "name": "https-deploy-assistant",
+  "version": "0.2.0",
+  "private": true,
+  "scripts": {
+    "postinstall": "npm ci --prefix cloudflare",
+    "build": "npm --prefix cloudflare run build",
+    "deploy": "npm --prefix cloudflare run deploy",
+    "check": "npm --prefix cloudflare run check",
+    "test": "npm --prefix cloudflare test"
+  },
+  "cloudflare": {
+    "bindings": {
+      "ADMIN_KEY": {
+        "description": "Generate 32 random bytes locally; see docs/cloudflare-deployment.md. Administrator access key, not a short password."
+      },
+      "APP_KEY": {
+        "description": "A separate random 32-byte base64url encryption key. Keep it private."
+      },
+      "CF_API_TOKEN": {
+        "description": "Account Workers Scripts Edit + Zone Read + DNS Read; scope to your account and zones. See deployment tutorial."
+      }
+    }
+  }
+}

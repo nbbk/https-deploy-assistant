@@ -85,14 +85,14 @@ func (a *App) makeBackup() (string, error) {
 	if e = add("state.json", b); e != nil {
 		return "", e
 	}
-	b, _ = json.Marshal(a.cfg)
+	b, _ = json.Marshal(a.runtimeConfig())
 	if e = add("config.json", b); e != nil {
 		return "", e
 	}
 	if e = add("master.key", a.store.key); e != nil {
 		return "", e
 	}
-	e = filepath.WalkDir(a.cfg.CaddyData, func(current string, entry os.DirEntry, walkErr error) error {
+	e = filepath.WalkDir(a.runtimeConfig().CaddyData, func(current string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -112,7 +112,7 @@ func (a *App) makeBackup() (string, error) {
 		if info.Size() > maxEntryBytes {
 			return errors.New("证书文件超过限制")
 		}
-		rel, e := filepath.Rel(a.cfg.CaddyData, current)
+		rel, e := filepath.Rel(a.runtimeConfig().CaddyData, current)
 		if e != nil {
 			return e
 		} // Runtime locks are not portable and are never restored.
@@ -266,6 +266,17 @@ func inspectZip(reader *zip.Reader) (inspectedBackup, error) {
 			return out, errors.New("备份DNS凭据无效")
 		}
 	}
+	for id, t := range out.State.Storage {
+		if !safeID(id) || t.ID != id || validateStorage(t) != nil {
+			return out, errors.New("备份存储配置无效")
+		}
+		if t.Type != "local" {
+			cred, e := tempStore.Decrypt(t.Encrypted)
+			if e != nil || cred["accessKeyId"] == "" || cred["secretAccessKey"] == "" {
+				return out, errors.New("备份存储凭据无效")
+			}
+		}
+	}
 	if out.Manifest.SiteCount != len(out.State.Sites) || out.Manifest.ProviderCount != len(out.State.Providers) {
 		return out, errors.New("备份摘要与实际内容不一致")
 	}
@@ -379,6 +390,7 @@ func restoreBackup(filename, target string) error {
 		}
 	}
 	out.Config.CaddyData = filepath.Join(abs, "caddy")
+	out.State.CaddyData = out.Config.CaddyData
 	if e = validateConfig(out.Config); e != nil {
 		return fmt.Errorf("还原配置不适用当前系统：%w", e)
 	}

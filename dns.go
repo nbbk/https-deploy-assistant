@@ -129,6 +129,9 @@ func (d *DNSClient) ali(ctx context.Context, action string, cred map[string]stri
 	return nil
 }
 func (d *DNSClient) ResolveZone(ctx context.Context, p Provider, cred map[string]string) (Provider, error) {
+	if p.Type != "cloudflare" && p.Type != "alidns" {
+		return d.extraZone(ctx, p, cred)
+	}
 	if p.Type == "cloudflare" {
 		var zones []struct{ ID, Name string }
 		path := "/zones?name=" + url.QueryEscape(p.Zone) + "&per_page=50"
@@ -161,6 +164,9 @@ func (d *DNSClient) ResolveZone(ctx context.Context, p Provider, cred map[string
 	return p, nil
 }
 func (d *DNSClient) List(ctx context.Context, p Provider, cred map[string]string, name string) ([]DNSRecord, error) {
+	if p.Type != "cloudflare" && p.Type != "alidns" {
+		return d.extraList(ctx, p, cred, name)
+	}
 	if p.Type == "cloudflare" {
 		var records []DNSRecord
 		e := d.cf(ctx, "GET", "/zones/"+url.PathEscape(p.ZoneID)+"/dns_records?name="+url.QueryEscape(name)+"&per_page=100", cred["apiToken"], nil, &records)
@@ -195,6 +201,9 @@ func (d *DNSClient) List(ctx context.Context, p Provider, cred map[string]string
 	return out, nil
 }
 func (d *DNSClient) Write(ctx context.Context, p Provider, cred map[string]string, name, typ, value, id string) (string, error) {
+	if p.Type != "cloudflare" && p.Type != "alidns" {
+		return d.extraWrite(ctx, p, cred, name, typ, value, id)
+	}
 	if p.Type == "cloudflare" {
 		method, path := "POST", "/zones/"+url.PathEscape(p.ZoneID)+"/dns_records"
 		if id != "" {
@@ -230,6 +239,9 @@ func (d *DNSClient) Write(ctx context.Context, p Provider, cred map[string]strin
 	return result.RecordID, e
 }
 func (d *DNSClient) Remove(ctx context.Context, p Provider, cred map[string]string, id string) error {
+	if p.Type != "cloudflare" && p.Type != "alidns" {
+		return d.extraRemove(ctx, p, cred, id)
+	}
 	if p.Type == "cloudflare" {
 		return d.cf(ctx, "DELETE", "/zones/"+url.PathEscape(p.ZoneID)+"/dns_records/"+url.PathEscape(id), cred["apiToken"], nil, nil)
 	}
@@ -245,7 +257,9 @@ func validateCredentials(kind string, c map[string]string) error {
 			return errors.New("请输入阿里云AccessKey ID和Secret")
 		}
 	} else {
-		return errors.New("仅支持Cloudflare和阿里云DNS")
+		if e := extraCredentials(kind, c); e != nil {
+			return e
+		}
 	}
 	for _, v := range c {
 		if len(v) > 4096 || strings.ContainsAny(v, "\r\n") {

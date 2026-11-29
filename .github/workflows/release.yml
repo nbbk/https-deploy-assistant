@@ -1,27 +1,65 @@
-name: 手动构建安装包
+name: 手动构建并发布安装包
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: '已审查的版本标签，例如 v0.2.0'
+        required: true
+        default: v0.2.0
+  # 可选自动发布：取消下面两行注释；推送v标签执行相同流程。
+  # push:
+  #   tags: ['v*']
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: https-assistant-release
   cancel-in-progress: false
 jobs:
   package:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Select reviewed version
+        env:
+          REQUESTED_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          [[ "$REQUESTED_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] || exit 2
+          git rev-parse --verify "refs/tags/$REQUESTED_TAG"
+          git checkout --detach "refs/tags/$REQUESTED_TAG"
+          echo "RELEASE_TAG=$REQUESTED_TAG" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - run: go vet ./...
       - run: node --test web/tests/core.test.cjs
-      - run: python3 scripts/build-release.py
+      - run: npm ci && npm test && npm run build
+        working-directory: cloudflare
+      - name: Check tag and build release
+        run: |
+          VERSION=$(go run . version)
+          [[ "v$VERSION" == "$RELEASE_TAG" ]] || { echo 'Tag and application version differ'; exit 1; }
+          python3 scripts/build-release.py --require-clean
+      - name: Publish immutable assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to replace published assets.'
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" dist/* --verify-tag --title "$RELEASE_TAG" --generate-notes
       - uses: actions/upload-artifact@v4
+        if: failure()
         with:
-          name: https-assistant-installers
-          path: dist/*
+          name: installer-build-diagnostics
+          path: dist/SHA256SUMS
           retention-days: 1
-          if-no-files-found: error
+          if-no-files-found: ignore

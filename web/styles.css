@@ -2481,5 +2481,36 @@ legend {
 }
 
 @media (max-width: 700px) {
-  .workspace:not(.nav-open) .sidebar { transform: translateX(calc(-100% - 20px)); }
+  .workspace:not(.nav-open) .sidebar {
+    transform: translateX(calc(-100% - 20px));
+  }
+}
+
+.backup-file-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line, #dae8f1);
+  flex-wrap: wrap;
+}
+.backup-file-row > span {
+  flex: 1;
+  min-width: 180px;
+  overflow-wrap: anywhere;
+}
+.backup-result {
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 12px;
+}
+.panel form > .check-row {
+  margin: 12px 0;
+}
+.panel form > .button {
+  margin-top: 16px;
+}
+.panel h2 {
+  margin-bottom: 18px;
 }

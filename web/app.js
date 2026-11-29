@@ -13,6 +13,13 @@
     jobs: [],
     diagnostics: [],
     backup: null,
+    logging: null,
+    catalog: [],
+    storage: [],
+    plan: {},
+    files: [],
+    backupSource: null,
+    selectedTarget: "",
     error: "",
     busy: false,
   };
@@ -25,7 +32,8 @@
     ["settings", "管理设置", "⚙"],
   ];
   let pollTimer = null,
-    generation = 0;
+    generation = 0,
+    restoreRequestRunning = false;
   function toast(message, type = "success") {
     const el = document.createElement("div");
     el.className = "toast " + type;
@@ -64,10 +72,16 @@
       throw new Error("无法连接部署助手，请检查服务是否运行及网络连接。");
     }
     if (response.status === 401 && path !== "/login") {
-      state.session = { initialized: true, authenticated: false };
-      clearTimeout(pollTimer);
-      if (dialog.open) closeDialog();
-      render();
+      if (state.session?.authenticated) {
+        state.session = {
+          ...state.session,
+          initialized: true,
+          authenticated: false,
+        };
+        clearTimeout(pollTimer);
+        if (dialog.open) closeDialog();
+        render();
+      }
       throw new Error("登录已过期，请重新登录。");
     }
     if (opts.download && response.ok) return response.blob();
@@ -207,20 +221,34 @@
   }
   function renderLogin() {
     app.innerHTML =
-      '<main id="main" class="auth-page"><section class="auth-story"><div class="brand"><span class="brand-mark">H</span><span>HTTPS 部署助手</span></div><div><span class="eyebrow">YOUR SITES. SECURELY CONNECTED.</span><h1>让域名到 HTTPS，<br>简单一点。</h1><p>集中连接 DNS、管理反向代理、查看证书状态。<br>给每个网站一个可靠的入口。</p><div class="auth-pills"><span>自动 DNS</span><span>Caddy HTTPS</span><span>多站点管理</span></div></div><small>独立网关管理 · 本地保存配置</small></section><section class="auth-card">' +
+      '<main id="main" class="auth-page"><section class="auth-story"><div class="brand"><span class="brand-mark">H</span><span>HTTPS 部署助手</span></div><div><span class="eyebrow">YOUR SITES. SECURELY CONNECTED.</span><h1>让域名到 HTTPS，<br>简单一点。</h1><p>集中连接 DNS、管理反向代理、查看证书状态。<br>给每个网站一个可靠的入口。</p><div class="auth-pills"><span>自动 DNS</span><span>自动 HTTPS</span><span>多站点管理</span></div></div><small>独立部署 · 配置自主管理</small></section><section class="auth-card">' +
       (state.session?.initialized === false
         ? '<div class="auth-symbol">H</div><h2>先完成本机初始化</h2><p>管理员尚未创建。请在服务器终端运行安装器，按提示设置管理员和管理域名，完成后刷新本页。</p><div class="notice"><strong>手动初始化</strong><p>运行 <code>https-assistant init --help</code> 查看初始化方式。管理密码通过标准输入传入。</p></div>' +
           button("reconnect", "我已初始化，重新连接", "primary stretch")
         : '<div class="auth-symbol">H</div><h2>欢迎回来</h2><p>登录以管理网站、域名和证书。</p><form data-form="login"><div class="form-error" id="login-error" role="alert" hidden></div>' +
-          field("管理员账号", "username", "", {
-            required: true,
-            autocomplete: "username",
-          }) +
-          field("密码", "password", "", {
-            required: true,
-            type: "password",
-            autocomplete: "current-password",
-          }) +
+          field(
+            "管理员账号",
+            "username",
+            state.session?.authMode === "access-key" || mode() === "cloudflare"
+              ? "admin"
+              : "",
+            {
+              required: true,
+              autocomplete: "username",
+            },
+          ) +
+          field(
+            state.session?.authMode === "access-key" || mode() === "cloudflare"
+              ? "管理员访问密钥"
+              : "密码",
+            "password",
+            "",
+            {
+              required: true,
+              type: "password",
+              autocomplete: "current-password",
+            },
+          ) +
           '<button class="button primary stretch" type="submit">登录管理后台 <span aria-hidden="true">→</span></button></form>') +
       '<div class="auth-foot">' +
       e(state.session?.version || "") +
@@ -313,7 +341,7 @@
         "已应用",
         s.appliedCount ?? sites.filter((x) => x.status === "applied").length,
         "◈",
-        "配置已提交至 Caddy",
+        "配置已提交至网关",
       ) +
       stat(
         "证书可用",
@@ -331,7 +359,7 @@
       siteTable(sites.slice(0, 5), true) +
       '</section><section class="panel"><div class="panel-heading"><h2>网关运行</h2>' +
       badge(c.available ? "ok" : "warning", c.available ? "可连接" : "待检查") +
-      '</div><div class="gateway-summary"><span aria-hidden="true">⌁</span><h3>Caddy 服务</h3><p>' +
+      '</div><div class="gateway-summary"><span aria-hidden="true">⌁</span><h3>HTTPS 网关</h3><p>' +
       e(c.message || "加载后显示网关运行状态。") +
       '</p></div><dl class="detail-list"><div><dt>管理域名</dt><dd>' +
       e(s.managementDomain || "未设置") +
@@ -398,7 +426,7 @@
         "管理域名、上游和 HTTPS。保存配置后，点击“应用”才会更新 DNS 与网关。",
         button("refresh", "刷新") + button("new-site", "添加网站", "primary"),
       ) +
-      '<div class="notice"><strong>应用配置与证书就绪是两种状态。</strong><p>应用成功表示 Caddy 已加载配置；首次证书签发可能仍在进行，请点击“检查”确认 DNS、上游与实际 HTTPS。</p></div><section class="panel">' +
+      '<div class="notice"><strong>应用配置与证书就绪是两种状态。</strong><p>应用成功表示网关已加载配置；首次证书签发可能仍在进行，请点击“检查”确认 DNS、上游与实际 HTTPS。</p></div><section class="panel">' +
       siteTable(state.sites) +
       '</section><section class="panel"><div class="panel-heading"><h2>应用任务</h2><span class="muted">离开页面不会取消已提交任务</span></div>' +
       jobsList(state.jobs) +
@@ -438,7 +466,7 @@
         "连接域名所在的 DNS 服务商，应用网站时自动创建或更新解析。",
         button("new-provider", "添加 DNS 连接", "primary"),
       ) +
-      '<div class="notice"><strong>按域名区域授权即可</strong><p>Cloudflare 使用 API Token；阿里云使用 AccessKey。凭据加密保存在服务器，保存后只显示是否已配置。</p></div><div class="provider-grid">' +
+      '<div class="notice"><strong>按域名区域授权即可</strong><p>支持国内外常用服务商，添加连接时会显示对应必填值和官方获取入口。凭据加密保存在服务器，保存后只显示是否已配置。</p></div><div class="provider-grid">' +
       (state.providers.length
         ? state.providers
             .map(
@@ -450,7 +478,7 @@
                 '</div><div class="provider-title"><h2>' +
                 e(p.name) +
                 "</h2><span>" +
-                e(C.label(p.type)) +
+                e(providerLabel(p.type)) +
                 "</span></div>" +
                 badge(
                   p.hasCredentials ? "ok" : "warning",
@@ -506,36 +534,555 @@
       "</section>"
     );
   }
+  function mode() {
+    return (
+      state.status.executionMode || state.session?.executionMode || "selfhost"
+    );
+  }
+  function providerLabel(type) {
+    return state.catalog.find((c) => c.id === type)?.label || C.label(type);
+  }
+  function download(blob, name) {
+    const u = URL.createObjectURL(blob),
+      a = document.createElement("a");
+    a.href = u;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(u), 1000);
+  }
   function renderBackup() {
-    const b = state.backup;
+    const b = state.backup,
+      p = state.plan,
+      cf = mode() === "cloudflare";
+    const choices = state.storage
+      .map(
+        (t) =>
+          '<label class="check-row"><input type="checkbox" name="targetIds" value="' +
+          e(t.id) +
+          '" ' +
+          ((p.targetIds || []).includes(t.id) ? "checked" : "") +
+          " " +
+          (cf && t.type === "local" ? "disabled" : "") +
+          ">" +
+          e(t.name) +
+          " · " +
+          e(t.type) +
+          "</label>",
+      )
+      .join("");
     return (
       heading(
-        "备份与恢复",
-        "保存部署助手的站点、DNS 凭据及证书配置，便于迁移和重建。",
+        "备份、恢复与迁移",
+        "配置存储位置，自动备份，或选择文件恢复。",
+        button("refresh-backup", "刷新"),
       ) +
-      '<div class="notice warning"><strong>这是网关备份，不是业务系统整站备份。</strong><p>不包含被代理网站的数据库、会员、图片等业务数据。备份包含恢复所需的私密材料，请妥善保管，仅上传可信文件。</p></div><div class="backup-grid"><section class="panel backup-card"><span class="feature-icon" aria-hidden="true">▣</span><h2>下载当前网关备份</h2><p>导出部署助手配置及必要恢复材料，保存到你的设备。</p>' +
-      button("download-backup", "下载备份文件", "primary") +
-      '</section><section class="panel backup-card"><span class="feature-icon" aria-hidden="true">✓</span><h2>检查已有备份</h2><p>上传 ZIP 文件，查看版本和网站数量。此操作仅检查，不修改当前配置。</p><form data-form="inspect-backup"><label class="file-label" for="backup-file">选择网关备份 ZIP<input id="backup-file" name="file" type="file" accept=".zip,application/zip" required></label><button class="button secondary" type="submit">上传并查看摘要</button></form></section></div>' +
+      '<div class="notice"><strong>' +
+      (cf ? "Cloudflare 云端版" : "自有服务器版") +
+      "</strong><p>备份包含网关配置及私密凭据，不包含被代理网站的业务数据库。" +
+      (cf
+        ? "证书由 Cloudflare 托管；本机表示下载到电脑，定时备份请选择远程存储。"
+        : "完整备份包含 Caddy 证书；跨模式迁移使用配置迁移文件。") +
+      '</p></div><div class="backup-grid"><section class="panel"><h2>手动备份</h2><p>下载到电脑或保存到已配置的位置。</p>' +
+      button(
+        "download-backup",
+        cf ? "下载配置备份" : "下载完整备份",
+        "primary",
+      ) +
+      " " +
+      button("download-portable", "导出迁移配置") +
+      '<form data-form="create-backup">' +
+      choices +
+      '<button class="button secondary" type="submit">备份到所选位置</button></form></section><section class="panel"><h2>上传恢复或迁移</h2><p>先读取摘要，确认后执行，不需要手填校验码。</p><form data-form="inspect-backup"><label class="file-label" for="backup-file">选择备份 ZIP 或迁移 JSON<input id="backup-file" name="file" type="file" accept=".zip,.json,application/zip,application/json" required></label><button class="button secondary" type="submit">上传并查看摘要</button></form></section></div>' +
       (b
-        ? '<section class="panel"><div class="panel-heading"><h2>备份摘要</h2>' +
-          badge("ok", "已读取") +
-          '</div><dl class="summary-grid"><div><dt>格式</dt><dd>' +
-          e(b.format) +
-          "</dd></div><div><dt>版本</dt><dd>" +
-          e(b.version) +
+        ? '<section class="panel"><h2>备份摘要</h2><dl class="summary-grid"><div><dt>格式</dt><dd>' +
+          e(b.format || b.summary?.format) +
           "</dd></div><div><dt>创建时间（上海）</dt><dd>" +
-          e(C.date(b.createdAt)) +
-          "</dd></div><div><dt>网站数量</dt><dd>" +
-          e(b.siteCount) +
-          "</dd></div><div><dt>DNS 连接数量</dt><dd>" +
-          e(b.providerCount) +
-          "</dd></div><div><dt>私密材料</dt><dd>" +
-          e(b.includesSecrets ? "包含，请妥善保管" : "不包含") +
+          e(C.date(b.createdAt || b.summary?.createdAt)) +
+          "</dd></div><div><dt>网站</dt><dd>" +
+          e(b.siteCount ?? b.summary?.siteCount ?? "—") +
+          "</dd></div><div><dt>DNS 连接</dt><dd>" +
+          e(b.providerCount ?? b.summary?.providerCount ?? "—") +
           "</dd></div></dl><p>" +
-          e(b.message || "") +
-          "</p></section>"
+          e(
+            b.message ||
+              "恢复前保留当前配置；迁移配置需要在目标环境重新应用站点。",
+          ) +
+          "</p>" +
+          button("confirm-restore", "确认恢复 / 导入", "primary") +
+          "</section>"
         : "") +
-      '<section class="panel"><div class="panel-heading"><h2>恢复到服务器</h2><span class="subtle-tag">终端离线恢复</span></div><p class="section-intro">恢复会替换管理程序及证书配置，需在服务器终端完成。请按下方步骤操作。</p><ol class="steps"><li><strong>准备备份与新目录</strong><p>将备份上传到服务器，选择一个新的空数据目录；同时保留当前数据目录。</p></li><li><strong>恢复备份</strong><pre><code>https-assistant restore --data-dir /var/lib/https-assistant-restored --backup gateway-backup.zip</code></pre></li><li><strong>停止管理服务，切换数据目录，再启动</strong><p>按安装教程切换服务使用的数据目录，核对域名、解析和端口，再运行诊断及逐个网站检查。新服务器还需确认域名解析已指向新 IP。</p></li></ol></section>'
+      '<section class="panel"><div class="panel-heading"><h2>存储位置</h2>' +
+      button("new-storage", "添加位置", "primary") +
+      '</div><div class="provider-grid">' +
+      state.storage
+        .map(
+          (t) =>
+            '<article class="provider-card"><h3>' +
+            e(t.name) +
+            "</h3><p>" +
+            e(t.type) +
+            " · " +
+            e(t.bucket || "本机") +
+            "</p><p>" +
+            e(t.endpoint || "") +
+            "</p>" +
+            button("test-storage", "测试连接", "secondary", t.id) +
+            " " +
+            button("edit-storage", "编辑", "secondary", t.id) +
+            " " +
+            button("list-backups", "查看备份", "secondary", t.id) +
+            " " +
+            button("delete-storage", "删除", "text danger", t.id) +
+            "</article>",
+        )
+        .join("") +
+      '</div></section><section class="panel"><h2>自动备份</h2><form data-form="backup-plan"><div class="form-grid"><label class="check-row"><input type="checkbox" name="enabled" ' +
+      (p.enabled ? "checked" : "") +
+      '>启用自动备份</label><div class="field"><label>频率<select name="frequency"><option value="daily">每天</option><option value="weekly" ' +
+      (p.frequency === "weekly" ? "selected" : "") +
+      ">每周</option></select></label></div>" +
+      field("上海时间", "time", p.time || "04:00", {
+        type: "time",
+        required: true,
+      }) +
+      '<div class="field"><label>每周执行日<select name="weekday">' +
+      ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+        .map(
+          (d, i) =>
+            '<option value="' +
+            i +
+            '" ' +
+            (p.weekday === i ? "selected" : "") +
+            ">" +
+            d +
+            "</option>",
+        )
+        .join("") +
+      "</select></label></div>" +
+      field("每个位置保留数量", "keep", p.keep || 30, {
+        type: "number",
+        required: true,
+      }) +
+      "</div>" +
+      choices +
+      '<button class="button primary" type="submit">保存自动备份</button></form><p>最近执行：' +
+      e(C.date(p.lastRun?.at)) +
+      '</p><pre class="backup-result">' +
+      e(
+        p.lastRun
+          ? JSON.stringify(p.lastRun.results || p.lastRun, null, 2)
+          : "尚无执行记录",
+      ) +
+      "</pre></section>" +
+      renderRestoreTask() +
+      '<section class="panel"><h2>位置中的备份</h2>' +
+      '<div id="backup-files" aria-live="polite" aria-busy="false" data-target-id="' +
+      e(state.selectedTarget) +
+      '">' +
+      renderBackupFiles() +
+      "</div>" +
+      "</section>"
+    );
+  }
+  function renderBackupFiles() {
+    return state.files
+      .map(
+        (f) =>
+          '<div class="backup-file-row"><span>' +
+          e(C.date(f.createdAt)) +
+          " · " +
+          e(f.key || f.name || f.id) +
+          "</span>" +
+          button("download-remote", "下载", "secondary", f.id) +
+          " " +
+          button("inspect-remote", "查看并恢复", "secondary", f.id) +
+          "</div>",
+      )
+      .join("");
+  }
+  function renderRestoreTask() {
+    const t = state.status.restoreTask || state.restoreTask;
+    if (!t?.state) return "";
+    return (
+      '<section class="panel"><h2>恢复进度</h2>' +
+      badge(
+        t.state,
+        {
+          pending: "应用中",
+          completed: "已完成",
+          needs_edit: "需要调整迁移配置",
+          succeeded: "已完成",
+          cancelled: "已停止（保留当前进度）",
+        }[t.state] || C.label(t.state),
+      ) +
+      "<p>" +
+      e(t.message || t.error || "") +
+      "</p>" +
+      (t.state === "needs_edit"
+        ? "<p>先检查目标环境的上游和域名，再应用导入的网站。</p>" +
+          button("apply-restored", "应用迁移的网站", "primary")
+        : "") +
+      (t.state === "failed" ? button("resume-restore", "继续恢复") : "") +
+      (mode() === "cloudflare" &&
+      !restoreRequestRunning &&
+      C.restoreControls(t, state.status.pending).cancel
+        ? button("cancel-restore", "停止恢复（保留当前进度）", "secondary")
+        : "") +
+      "</section>"
+    );
+  }
+  function storageEditor(id) {
+    const t = state.storage.find((x) => x.id === id) || {
+      name: "",
+      type: "s3",
+      prefix: "backups",
+      region: "",
+    };
+    const body =
+      '<div class="form-grid">' +
+      field("位置名称", "name", t.name, { required: true }) +
+      '<div class="field"><label>存储类型<select name="storageType">' +
+      [
+        ["local", "本机"],
+        ["kodo", "七牛 Kodo"],
+        ["r2", "Cloudflare R2"],
+        ["s3", "通用 S3"],
+      ]
+        .map(
+          ([v, n]) =>
+            '<option value="' +
+            v +
+            '" ' +
+            (t.type === v ? "selected" : "") +
+            ">" +
+            n +
+            "</option>",
+        )
+        .join("") +
+      "</select></label></div>" +
+      field("Endpoint", "endpoint", t.endpoint || "", {
+        placeholder: "https://s3.example.com",
+        help: "填写 S3 API 地址，不是网页控制台或文件下载域名。",
+      }) +
+      field("Region", "region", t.region || "", {
+        help: "R2 填 auto；七牛和 S3 按桶所属区域填写。",
+      }) +
+      field("Bucket", "bucket", t.bucket || "", {
+        help: "本机位置无需填写远程桶。",
+      }) +
+      field("对象前缀", "prefix", t.prefix || "backups") +
+      field("Access Key ID", "accessKeyId", "", {
+        type: "password",
+        placeholder: id ? "留空保留" : "",
+      }) +
+      field("Secret Access Key", "secretAccessKey", "", {
+        type: "password",
+        placeholder: id ? "留空保留" : "",
+      }) +
+      field("Session Token（可选）", "sessionToken", "", { type: "password" }) +
+      '</div><div class="notice compact"><p>本机位置只需名称，文件保存在本工具的数据目录；Cloudflare 版本机表示下载到电脑，不支持定时落盘。远程位置使用私有桶，需读、写、列举和删除权限。</p><p><a href="https://developer.qiniu.com/kodo/4088/s3-access-domainname" target="_blank" rel="noopener">七牛区域地址 ↗</a> · <a href="https://developers.cloudflare.com/r2/api/s3/tokens/" target="_blank" rel="noopener">R2 凭据教程 ↗</a> · <a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/security-iam.html" target="_blank" rel="noopener">S3 权限说明 ↗</a></p></div>';
+    openDialog(
+      id ? "编辑存储位置" : "添加存储位置",
+      modalForm(body, "保存位置", "storage", id),
+      true,
+    );
+  }
+  async function backupAction(name, id, el) {
+    const known = [
+      "refresh-backup",
+      "new-storage",
+      "edit-storage",
+      "test-storage",
+      "delete-storage",
+      "list-backups",
+      "download-remote",
+      "inspect-remote",
+      "download-portable",
+      "confirm-restore",
+      "apply-restored",
+      "resume-restore",
+      "cancel-restore",
+    ];
+    if (!known.includes(name)) return false;
+    if (name === "new-storage" || name === "edit-storage") {
+      storageEditor(id);
+      return true;
+    }
+    await action(el, async () => {
+      if (name === "refresh-backup") {
+        await refresh(false);
+        return;
+      }
+      if (name === "test-storage") {
+        const r = await api("/storage/" + encodeURIComponent(id) + "/test", {
+          method: "POST",
+          body: {},
+        });
+        toast(r.message || "测试通过");
+        return;
+      }
+      if (name === "delete-storage") {
+        openDialog(
+          "删除存储位置",
+          modalForm(
+            "<p>仅删除位置配置，不删除桶中的备份文件。确认删除？</p>",
+            "删除位置",
+            "delete-storage",
+            id,
+          ),
+        );
+        return;
+      }
+      if (name === "list-backups") {
+        state.selectedTarget = id;
+        const list = document.getElementById("backup-files");
+        if (list) list.setAttribute("aria-busy", "true");
+        try {
+          state.files = await api(
+            "/backups?targetId=" + encodeURIComponent(id),
+          );
+          if (list?.isConnected) {
+            list.innerHTML = renderBackupFiles();
+            list.dataset.targetId = id;
+          }
+        } finally {
+          if (list?.isConnected) list.setAttribute("aria-busy", "false");
+        }
+        return;
+      }
+      if (name === "download-remote") {
+        download(
+          await api("/backups/" + encodeURIComponent(id) + "/download", {
+            download: true,
+          }),
+          "https-assistant-backup." +
+            (mode() === "cloudflare" ? "json" : "zip"),
+        );
+        return;
+      }
+      if (name === "inspect-remote") {
+        state.backup = await api(
+          "/backups/" + encodeURIComponent(id) + "/inspect",
+          { method: "POST", body: {} },
+        );
+        state.backupSource = { remoteId: id };
+        render();
+        return;
+      }
+      if (name === "download-portable") {
+        download(
+          await api(
+            mode() === "cloudflare" ? "/backup?portable=1" : "/backup/portable",
+            { download: true },
+          ),
+          "https-assistant-migration.json",
+        );
+        return;
+      }
+      if (
+        ["apply-restored", "resume-restore", "cancel-restore"].includes(name)
+      ) {
+        if (restoreRequestRunning) {
+          toast("当前恢复步骤正在执行，请稍后。");
+          return;
+        }
+        restoreRequestRunning = true;
+        try {
+          const verb =
+            name === "apply-restored"
+              ? "apply"
+              : name === "cancel-restore"
+                ? "cancel"
+                : "resume";
+          const task = await api("/backup/restore/" + verb, {
+            method: "POST",
+            body: {},
+          });
+          state.restoreTask = task;
+          state.status.restoreTask = task;
+          if (name === "cancel-restore")
+            toast("已停止后续恢复，当前进度已保留。");
+        } finally {
+          restoreRequestRunning = false;
+        }
+        await refresh(false);
+        return;
+      }
+      if (name === "confirm-restore") {
+        openDialog(
+          "确认恢复 / 迁移",
+          modalForm(
+            "<p>" +
+              e(
+                state.backup.message ||
+                  "将恢复网关配置；系统先保留当前配置。迁移文件导入后需在目标环境应用网站。",
+              ) +
+              "</p><p>备份中的业务网站配置及凭据将被导入，目标管理入口保持不变。恢复后可能需要重新登录。</p>",
+            "确认执行",
+            "confirm-restore",
+          ),
+        );
+      }
+    });
+    return true;
+  }
+  async function backupSubmit(kind, data, id, submit) {
+    if (
+      ![
+        "storage",
+        "delete-storage",
+        "backup-plan",
+        "create-backup",
+        "confirm-restore",
+      ].includes(kind)
+    )
+      return false;
+    await action(submit, async () => {
+      if (kind === "storage") {
+        const credentials = {
+          accessKeyId: String(data.get("accessKeyId") || ""),
+          secretAccessKey: String(data.get("secretAccessKey") || ""),
+          sessionToken: String(data.get("sessionToken") || ""),
+        };
+        const payload = {
+          name: data.get("name"),
+          type: data.get("storageType"),
+          endpoint: data.get("endpoint"),
+          region: data.get("region"),
+          bucket: data.get("bucket"),
+          prefix: data.get("prefix"),
+        };
+        if (credentials.accessKeyId || credentials.secretAccessKey)
+          payload.credentials = credentials;
+        await api("/storage" + (id ? "/" + encodeURIComponent(id) : ""), {
+          method: id ? "PUT" : "POST",
+          body: payload,
+        });
+        closeDialog();
+        await refresh(false);
+        toast("存储位置已保存");
+      }
+      if (kind === "delete-storage") {
+        await api("/storage/" + encodeURIComponent(id), { method: "DELETE" });
+        closeDialog();
+        await refresh(false);
+      }
+      if (kind === "backup-plan") {
+        await api("/backup/plan", {
+          method: "PUT",
+          body: {
+            enabled: data.has("enabled"),
+            frequency: data.get("frequency"),
+            time: data.get("time"),
+            weekday: Number(data.get("weekday")),
+            targetIds: data.getAll("targetIds"),
+            keep: Number(data.get("keep")),
+          },
+        });
+        await refresh(false);
+        toast("自动备份已保存");
+      }
+      if (kind === "create-backup") {
+        const results = await api("/backups", {
+          method: "POST",
+          body: { targetIds: data.getAll("targetIds") },
+        });
+        const failed = (
+          Array.isArray(results) ? results : results.results || []
+        ).filter((x) => x.state === "failed");
+        toast(
+          failed.length
+            ? failed.map((x) => x.message).join("；")
+            : "备份已创建",
+          failed.length ? "error" : "success",
+        );
+        await refresh(false);
+      }
+      if (kind === "confirm-restore") {
+        const b = state.backup,
+          source = state.backupSource;
+        let path = "/backup/restore",
+          body,
+          headers = { "X-Backup-Checksum": b.checksum || "" };
+        if (source?.remoteId) {
+          path = "/backups/" + encodeURIComponent(source.remoteId) + "/restore";
+          body = {};
+        } else if (mode() === "cloudflare") {
+          body = new FormData();
+          body.set("file", source.file);
+        } else
+          body = {
+            id: b.id || b.taskId,
+            taskId: b.taskId || b.id,
+            checksum: b.checksum,
+          };
+        state.restoreTask = await api(path, { method: "POST", headers, body });
+        closeDialog();
+        state.backup = null;
+        render();
+        toast("恢复已提交，可查看任务状态；完成后请重新登录。");
+        if (mode() !== "cloudflare") pollRestore(state.restoreTask.id);
+        else await refresh(false);
+      }
+    });
+    return true;
+  }
+  async function pollRestore(taskId) {
+    if (!state.session?.authenticated) return;
+    try {
+      const r = await api("/backup/restore/status");
+      // The accepted task may not have written its first status yet; an older
+      // restore result must not complete this task either.
+      if (!C.restoreResultMatches(r, taskId)) {
+        setTimeout(() => pollRestore(taskId), 1500);
+        return;
+      }
+      state.restoreTask = r;
+      if (state.page === "backup") render();
+      if (["running", "pending", "queued"].includes(r.state))
+        setTimeout(() => pollRestore(taskId), 1500);
+      else
+        toast(
+          r.message ||
+            (r.state === "succeeded"
+              ? "恢复完成，请重新登录。"
+              : "恢复任务已结束。"),
+          r.state === "failed" ? "error" : "success",
+        );
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    }
+  }
+  function renderLogging() {
+    const l = state.logging;
+    if (!l)
+      return '<section class="panel"><h2>日志与空间</h2><p>日志信息尚未读取，请刷新后重试。</p></section>';
+    const cf = l.mode === "cloudflare";
+    return (
+      '<section class="panel"><div class="panel-heading"><h2>日志与空间</h2></div><p>' +
+      (cf
+        ? "Cloudflare 不使用本机日志磁盘；平台详细日志默认关闭。"
+        : "标准 Linux 安装模板限制系统日志容量与保留时间。") +
+      '</p><dl class="summary-grid">' +
+      (cf
+        ? "<div><dt>平台详细日志</dt><dd>" +
+          (l.detailedPlatformLogs ? "已开启" : "关闭") +
+          "</dd></div>"
+        : "<div><dt>系统日志容量上限</dt><dd>约 " +
+          e(Math.round(Number(l.systemLogMaxBytes || 0) / 1048576)) +
+          " MB</dd></div><div><dt>系统日志保留</dt><dd>" +
+          e(l.systemLogRetentionDays) +
+          " 天</dd></div>") +
+      "<div><dt>任务记录</dt><dd>" +
+      e(l.taskCount) +
+      " / " +
+      e(l.taskLimit) +
+      "</dd></div></dl>" +
+      (!cf
+        ? '<p class="muted">以上为标准服务模板配置；Windows 或自定义安装需以实际运行环境为准。</p>'
+        : "") +
+      button("clear-jobs", "清理已完成任务记录", "secondary") +
+      '<p class="muted">保留运行中和排队任务，不删除证书、备份或网站配置。</p></section>'
     );
   }
   function renderSettings() {
@@ -544,13 +1091,23 @@
       heading("管理设置", "管理管理员凭据与当前网关信息。") +
       '<div class="settings-grid"><section class="panel"><div class="panel-heading"><h2>账号安全</h2></div><dl class="detail-list"><div><dt>当前账号</dt><dd>' +
       e(state.session.username) +
-      "</dd></div><div><dt>登录方式</dt><dd>服务器会话</dd></div></dl>" +
-      button("change-password", "修改管理员密码") +
+      "</dd></div><div><dt>登录方式</dt><dd>" +
+      (state.session?.authMode === "access-key" || mode() === "cloudflare"
+        ? "管理员访问密钥"
+        : "管理员密码") +
+      "</dd></div></dl>" +
+      button(
+        "change-password",
+        state.session?.authMode === "access-key" || mode() === "cloudflare"
+          ? "轮换管理员访问密钥"
+          : "修改管理员密码",
+      ) +
       '</section><section class="panel"><div class="panel-heading"><h2>部署信息</h2></div><dl class="detail-list"><div><dt>管理域名</dt><dd>' +
       e(s.managementDomain || "未设置") +
       "</dd></div><div><dt>程序版本</dt><dd>" +
       e(s.version || state.session.version || "—") +
-      '</dd></div><div><dt>显示时区</dt><dd>Asia/Shanghai · UTC+8</dd></div></dl><p class="muted">管理域名、服务监听和数据目录在安装器及服务器服务配置中维护。</p></section></div>'
+      '</dd></div><div><dt>显示时区</dt><dd>Asia/Shanghai · UTC+8</dd></div></dl><p class="muted">管理域名、服务监听和数据目录在安装器及服务器服务配置中维护。</p></section></div>' +
+      renderLogging()
     );
   }
   async function refresh(show = true) {
@@ -565,12 +1122,29 @@
       api("/sites"),
       api("/providers"),
       api("/jobs"),
+      api("/provider-catalog"),
+      api("/storage"),
+      api("/backup/plan"),
+      api("/logging"),
     ]);
     if (gen !== generation || !state.session?.authenticated) return;
     ["status", "sites", "providers", "jobs"].forEach((key, i) => {
       if (result[i].status === "fulfilled")
         state[key] = result[i].value || (key === "status" ? {} : []);
     });
+    if (result[4].status === "fulfilled")
+      state.catalog = result[4].value.providers || [];
+    if (result[5].status === "fulfilled") state.storage = result[5].value || [];
+    if (result[6].status === "fulfilled") state.plan = result[6].value || {};
+    if (result[7].status === "fulfilled") state.logging = result[7].value;
+    if (mode() === "selfhost") {
+      try {
+        const restored = await api("/backup/restore/status");
+        if (restored?.state) state.restoreTask = restored;
+      } catch (_) {
+        /* Optional status is absent before the first restore. */
+      }
+    }
     state.error = result
       .filter((r) => r.status === "rejected")
       .map((r) => errorMessage(r.reason))
@@ -583,25 +1157,63 @@
   function schedulePoll() {
     clearTimeout(pollTimer);
     if (!state.session?.authenticated) return;
-    pollTimer = setTimeout(
-      async () => {
-        try {
-          state.jobs = (await api("/jobs")) || [];
-          if (state.jobs.some((j) => ["queued", "running"].includes(j.state))) {
-            if (["overview", "sites"].includes(state.page)) render();
-          } else if (["overview", "sites"].includes(state.page)) {
+    const activeJobs = state.jobs.some((j) =>
+      ["queued", "running"].includes(j.state),
+    );
+    const activeRestore =
+      mode() === "cloudflare" &&
+      state.page === "backup" &&
+      state.status.restoreTask?.state === "pending";
+    // Idle screens do not poll. A task uses only its own status endpoint.
+    if (!activeJobs && !activeRestore) return;
+    pollTimer = setTimeout(async () => {
+      try {
+        if (activeRestore && state.page === "backup") {
+          const previousRestoreState = state.status.restoreTask?.state;
+          state.status = await api("/status");
+          if (
+            !restoreRequestRunning &&
+            C.restoreControls(state.status.restoreTask, state.status.pending)
+              .resume
+          ) {
+            restoreRequestRunning = true;
+            try {
+              const task = await api("/backup/restore/resume", {
+                method: "POST",
+                body: {},
+              });
+              state.status.restoreTask = task;
+              state.restoreTask = task;
+            } finally {
+              restoreRequestRunning = false;
+            }
+          }
+          if (
+            C.restoreFinished(
+              previousRestoreState,
+              state.status.restoreTask?.state,
+            )
+          ) {
+            // Refresh domain/provider caches once at the transition, then stop idle polling.
             await refresh(false);
             return;
           }
-        } catch (err) {
-          if (state.session?.authenticated) toast(errorMessage(err), "error");
+          render();
+        } else if (activeJobs) {
+          state.jobs = (await api("/jobs")) || [];
+          if (
+            !state.jobs.some((j) => ["queued", "running"].includes(j.state))
+          ) {
+            await refresh(false);
+            return;
+          }
+          if (["overview", "sites"].includes(state.page)) render();
         }
-        schedulePoll();
-      },
-      state.jobs.some((j) => ["queued", "running"].includes(j.state))
-        ? 2000
-        : 15000,
-    );
+      } catch (err) {
+        if (state.session?.authenticated) toast(errorMessage(err), "error");
+      }
+      schedulePoll();
+    }, 2500);
   }
   function siteEditor(id) {
     const s = state.sites.find((x) => x.id === id) || {
@@ -623,8 +1235,14 @@
       }) +
       field("上游服务地址", "upstream", s.upstream, {
         required: true,
-        placeholder: "http://127.0.0.1:8080",
-        help: "填写 Caddy 能访问到的服务，不填外部域名。",
+        placeholder:
+          mode() === "cloudflare"
+            ? "https://origin.example.com"
+            : "http://127.0.0.1:8080",
+        help:
+          mode() === "cloudflare"
+            ? "填写独立公网 HTTPS 上游域名；内网服务需先配置 Tunnel。"
+            : "填写网关能访问的业务服务地址。",
       }) +
       '<div class="field full"><label for="field-domains">域名 <span aria-label="必填">*</span></label><textarea id="field-domains" name="domains" rows="2" required placeholder="app.example.com">' +
       e(s.domains.join("\n")) +
@@ -647,7 +1265,7 @@
             "</option>",
         )
         .join("") +
-      "</select><small>选择连接后，“应用”会更新 A / AAAA 记录。仅填写要管理的服务器地址。</small></div>" +
+      "</select><small>选择对应域名区域的连接；Cloudflare 云端绑定要求此账户中的活动区域。自有服务器自动解析需填写 IP。</small></div>" +
       field("服务器 IPv4", "ipv4", s.ipv4, {
         placeholder: "例如 203.0.113.10",
         help: "手动 DNS 时可留空。",
@@ -657,82 +1275,81 @@
       (s.streaming ? "checked" : "") +
       '><span><strong>启用流式响应</strong><small>适用于 SSE、AI 流式输出等长连接业务。</small></span></label><label class="checkbox-field full"><input type="checkbox" name="enabled" ' +
       (s.enabled ? "checked" : "") +
-      '><span>启用这个网站</span></label></div><div class="notice compact">保存后再点击“应用”部署。首次签发证书需要正确 DNS 解析和可达的 80 / 443 端口。瑜伽系统的 APP_URL 和微信域名仍需在对应系统设置。</div>';
+      '><span>启用这个网站</span></label></div><div class="notice compact">保存后再点击“应用”部署。自有服务器签发证书需要 DNS 正确及 80 / 443 可达；Cloudflare 云端证书由平台托管。瑜伽系统的 APP_URL 和微信域名仍需在对应系统设置。</div>';
     openDialog(
       id ? "编辑网站" : "添加网站",
       modalForm(body, "保存配置", "site", id),
       true,
     );
   }
-  function providerEditor(id) {
+  function providerEditor(id, selectedType) {
     const p = state.providers.find((x) => x.id === id) || {
       name: "",
-      type: "cloudflare",
+      type: selectedType || "cloudflare",
       zone: "",
       zoneId: "",
     };
+    const cat = state.catalog.find((x) => x.id === (selectedType || p.type));
+    if (!cat) return toast("服务商目录尚未加载，请刷新后重试。", "error");
     const body =
       '<div class="form-grid">' +
-      field("连接名称", "name", p.name, {
-        required: true,
-        placeholder: "例如：主域名 DNS",
-      }) +
-      '<div class="field"><label for="field-type">DNS 服务商</label><select id="field-type" name="type" ' +
-      (id ? "disabled" : "") +
-      '><option value="cloudflare" ' +
-      (p.type === "cloudflare" ? "selected" : "") +
-      '>Cloudflare</option><option value="alidns" ' +
-      (p.type === "alidns" ? "selected" : "") +
-      ">阿里云 DNS</option></select>" +
-      (id
-        ? '<input type="hidden" name="type" value="' + e(p.type) + '">'
-        : "") +
-      "</div>" +
+      field("连接名称", "name", p.name, { required: true }) +
+      '<div class="field"><label for="field-type">DNS 服务商</label><select id="field-type" name="type">' +
+      state.catalog
+        .map(
+          (c) =>
+            '<option value="' +
+            e(c.id) +
+            '" ' +
+            (c.id === cat.id ? "selected" : "") +
+            ">" +
+            e(c.label) +
+            "</option>",
+        )
+        .join("") +
+      "</select></div>" +
       field("域名区域", "zone", p.zone, {
         required: true,
         placeholder: "example.com",
-        help: "填写服务商中管理的根域名区域。",
+        help: "填写此服务商管理的域名区域。",
       }) +
-      field("区域 ID（Cloudflare 可选）", "zoneId", p.zoneId || "", {
-        help: "留空时服务端按域名查询。",
+      field("区域 ID", "zoneId", p.zoneId, {
+        required: cat.zoneIdRequired,
+        help: cat.zoneIdRequired
+          ? "填写服务商控制台中的区域 ID。"
+          : "可选；留空时按域名查询。",
       }) +
-      '<div class="credential-fields full" data-provider-fields="cloudflare" ' +
-      (p.type !== "cloudflare" ? "hidden" : "") +
-      ">" +
-      field("API Token", "apiToken", "", {
-        type: "password",
-        autocomplete: "new-password",
-        placeholder: id ? "留空保留已保存凭据" : "填写区域 DNS 编辑 Token",
-        help: "需对应区域的 Zone:Read 和 DNS:Edit 权限。",
-      }) +
-      '</div><div class="credential-fields full" data-provider-fields="alidns" ' +
-      (p.type !== "alidns" ? "hidden" : "") +
-      ">" +
-      field("AccessKey ID", "accessKeyId", "", {
-        type: "password",
-        autocomplete: "new-password",
-        placeholder: id ? "留空保留已保存凭据" : "填写 AccessKey ID",
-      }) +
-      field("AccessKey Secret", "accessKeySecret", "", {
-        type: "password",
-        autocomplete: "new-password",
-        placeholder: id ? "留空保留已保存凭据" : "填写 AccessKey Secret",
-      }) +
-      '</div></div><div class="notice compact">凭据保存后不会回显。' +
-      (id ? "留空可保留原凭据。" : "保存后可点击“测试连接”验证授权。") +
-      "</div>";
+      cat.fields
+        .map(
+          (f) =>
+            '<input type="hidden" name="credentialKey" value="' +
+            e(f.key) +
+            '">' +
+            field(f.label, f.key, "", {
+              type: f.secret ? "password" : "text",
+              required: !id && f.required,
+              autocomplete: "new-password",
+              placeholder: id ? "留空保留已保存凭据" : "",
+              help: f.help,
+            }),
+        )
+        .join("") +
+      '</div><div class="notice compact"><strong>获取凭据与权限</strong><p>' +
+      e(cat.permissionHelp) +
+      '</p><p><a href="' +
+      e(cat.consoleUrl) +
+      '" target="_blank" rel="noopener noreferrer">打开官方凭据控制台 ↗</a> · <a href="' +
+      e(cat.docsUrl) +
+      '" target="_blank" rel="noopener noreferrer">官方接口教程 ↗</a> · <a href="https://github.com/nbbk/https-deploy-assistant/blob/main/docs/providers.md#' +
+      e(cat.id) +
+      '" target="_blank" rel="noopener noreferrer">填写步骤 ↗</a></p>' +
+      cat.limitations.map((x) => "<p>" + e(x) + "</p>").join("") +
+      "<p>凭据保存后不会回显；编辑时全部留空可保留。</p></div>";
     openDialog(
       id ? "编辑 DNS 连接" : "添加 DNS 连接",
       modalForm(body, "保存连接", "provider", id),
       true,
     );
-    dialog
-      .querySelectorAll("[data-provider-fields]")
-      .forEach((box) =>
-        box
-          .querySelectorAll("input")
-          .forEach((input) => (input.disabled = box.hidden)),
-      );
   }
   async function checkSite(control, id) {
     await action(control, async () => {
@@ -809,6 +1426,14 @@
   async function handleAction(el) {
     const name = el.dataset.action,
       id = el.dataset.id;
+    if (name === "clear-jobs") {
+      return action(el, async () => {
+        await api("/jobs/clear", { method: "POST", body: {} });
+        toast("已清理完成的任务记录；运行中任务保持不变。");
+        await refresh(false);
+      });
+    }
+    if (await backupAction(name, id, el)) return;
     if (name === "close-dialog") return closeDialog();
     if (name === "toggle-nav") {
       const workspace = document.querySelector(".workspace");
@@ -873,18 +1498,33 @@
       return openDialog(
         "修改管理员密码",
         modalForm(
-          field("当前密码", "currentPassword", "", {
-            required: true,
-            type: "password",
-            autocomplete: "current-password",
-          }) +
-            field("新密码", "newPassword", "", {
+          field(
+            state.session?.authMode === "access-key" || mode() === "cloudflare"
+              ? "当前访问密钥"
+              : "当前密码",
+            "currentPassword",
+            "",
+            {
               required: true,
               type: "password",
-              autocomplete: "new-password",
-              extra: 'minlength="12"',
-              help: "使用至少 12 位密码。",
-            }) +
+              autocomplete: "current-password",
+            },
+          ) +
+            field(
+              state.session?.authMode === "access-key" ||
+                mode() === "cloudflare"
+                ? "新访问密钥（至少 43 位）"
+                : "新密码",
+              "newPassword",
+              "",
+              {
+                required: true,
+                type: "password",
+                autocomplete: "new-password",
+                extra: 'minlength="12"',
+                help: "使用至少 12 位密码。",
+              },
+            ) +
             field("再次输入新密码", "confirmPassword", "", {
               required: true,
               type: "password",
@@ -903,7 +1543,7 @@
         a.download =
           "https-assistant-" +
           new Date().toISOString().replace(/[:.]/g, "-") +
-          ".zip";
+          (mode() === "cloudflare" ? ".json" : ".zip");
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         toast("备份文件已准备下载，请确认保存在安全位置。");
@@ -920,6 +1560,7 @@
     const data = new FormData(form),
       kind = form.dataset.form,
       id = form.dataset.id;
+    if (await backupSubmit(kind, data, id, submit)) return;
     if (kind === "login") {
       await action(submit, async () => {
         try {
@@ -949,7 +1590,8 @@
     if (kind === "inspect-backup") {
       await action(submit, async () => {
         const file = data.get("file");
-        if (!file?.size) throw new Error("请先选择一个 ZIP 备份文件。");
+        if (!file?.size) throw new Error("请先选择一个备份文件。");
+        state.backupSource = { file };
         state.backup = await api("/backup/inspect", {
           method: "POST",
           body: data,
@@ -964,7 +1606,7 @@
       method = "POST";
     if (kind === "site") {
       payload = C.sitePayload(data);
-      const err = C.validateSite(payload);
+      const err = C.validateSite(payload, mode());
       if (err) return formError(err);
       path = "/sites" + (id ? "/" + encodeURIComponent(id) : "");
       method = id ? "PUT" : "POST";
@@ -973,14 +1615,13 @@
       payload = C.providerPayload(data);
       if (!payload.name || !payload.zone)
         return formError("请填写连接名称和域名区域。");
+      const cat = state.catalog.find((c) => c.id === payload.type);
+      if (!cat) return formError("请选择可用服务商。");
       if (
-        !id &&
-        (payload.type === "cloudflare"
-          ? !payload.credentials.apiToken
-          : !payload.credentials.accessKeyId ||
-            !payload.credentials.accessKeySecret)
+        (!id || payload.credentials) &&
+        cat.fields.some((f) => f.required && !payload.credentials?.[f.key])
       )
-        return formError("请填写完整 DNS 凭据。");
+        return formError("请填写完整 DNS 凭据；编辑时全部留空可保留原凭据。");
       path = "/providers" + (id ? "/" + encodeURIComponent(id) : "");
       method = id ? "PUT" : "POST";
     }
@@ -1023,19 +1664,26 @@
     }
   }
   dialog.addEventListener("change", (event) => {
-    if (event.target.name === "type")
-      dialog.querySelectorAll("[data-provider-fields]").forEach((box) => {
-        box.hidden = box.dataset.providerFields !== event.target.value;
-        box
-          .querySelectorAll("input")
-          .forEach((input) => (input.disabled = box.hidden));
-      });
+    if (
+      event.target.name === "type" &&
+      dialog.querySelector('form[data-form="provider"]')
+    ) {
+      const form = dialog.querySelector("form"),
+        id = form.dataset.id;
+      const values = Object.fromEntries(new FormData(form));
+      providerEditor(id, event.target.value);
+      for (const name of ["name", "zone", "zoneId"])
+        if (dialog.querySelector('[name="' + name + '"]'))
+          dialog.querySelector('[name="' + name + '"]').value =
+            values[name] || "";
+    }
   });
   window.addEventListener("hashchange", () => {
     state.page = navs.some((n) => n[0] === location.hash.slice(1))
       ? location.hash.slice(1)
       : "overview";
     render();
+    schedulePoll();
     if (
       state.page === "diagnostics" &&
       !state.diagnostics.length &&

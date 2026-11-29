@@ -8,3 +8,16 @@ dist/
 *.tar.gz
 config.json
 .env
+
+# Generated dependency/runtime state at any depth.
+.wrangler/
+node_modules/
+__pycache__/
+*.pyc
+.env*
+.dev.vars*
+# Only explicitly reviewed credential templates may be published.
+!/.env.example
+!/.dev.vars.example
+!/cloudflare/.env.example
+!/cloudflare/.dev.vars.example

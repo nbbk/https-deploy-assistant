@@ -29,3 +29,15 @@ Site写入字段：name/domains[]/template(generic,yoga)/upstream/providerId(空
 Job: id/siteId/state(queued,running,succeeded,failed)/stage/message/createdAt/finishedAt。写操作并发返回409 busy。时间均UTC ISO8601，由UI转本地时间。
 
 CLI见 --help；本项目不开放任意命令/raw Caddy配置或管理端点代理功能。
+
+
+## 0.2 双模式扩展
+
+Cloudflare具体合同见 [cloudflare/API.md](cloudflare/API.md)，统一存储及计划见 [cloudflare/STORAGE-API.md](cloudflare/STORAGE-API.md)。Go完整ZIP网页恢复流程：multipart `POST /api/backup/inspect`取得taskId/checksum；`POST /api/backup/restore`提交系统保存的 `{taskId,checksum}` 返回202；`GET /api/backup/restore/status`查询任务。摘要值由界面传递，不要求用户输入。成功后会话失效，使用备份账号登录。
+
+`GET /api/backup/portable`为跨模式配置导出。CF默认导出为https-assistant-cloudflare-v1原生双快照，使用?portable=1才为portable；导入保持目标部署配置/管理员，并将网站作为草稿，needsApply提示后续应用。存储接口使用local/kodo/r2/s3；Go远程文件为完整ZIP，CF远程为原生双快照JSON。两者文件范围不能混用。
+
+CF恢复持久任务每次推进一站点；页面可POST resume继续，离页后由根Wrangler的单个每分钟Cron续跑。该频率同时用于检查上海时间自动备份计划，不表示每分钟创建备份。
+
+
+日志设置：`GET /api/logging`返回模式及日志/任务保留策略。服务器installedVerified只核对安装配置，不是实时journal容量或运行生效证明。`POST /api/jobs/clear`需正常Origin/session/CSRF，只清已结束任务，保留运行中任务，不操作系统journal或业务数据。

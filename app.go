@@ -28,17 +28,18 @@ type loginAttempts struct {
 	Since time.Time
 }
 type App struct {
-	dir       string
-	cfg       Config
-	store     *Store
-	dns       *DNSClient
-	caddy     *CaddyClient
-	opMu      sync.Mutex
-	authMu    sync.Mutex
-	sessions  map[string]session
-	attempts  map[string]loginAttempts
-	lockPath  string
-	closeOnce sync.Once
+	dir         string
+	cfg         Config
+	store       *Store
+	dns         *DNSClient
+	storageHTTP *http.Client
+	caddy       *CaddyClient
+	opMu        sync.Mutex
+	authMu      sync.Mutex
+	sessions    map[string]session
+	attempts    map[string]loginAttempts
+	lockPath    string
+	closeOnce   sync.Once
 }
 
 func newApp(dir string, cfg Config, store *Store) (*App, error) {
@@ -54,6 +55,9 @@ func newApp(dir string, cfg Config, store *Store) (*App, error) {
 		}
 		return nil
 	})
+	if err := a.resumeRestore(); err != nil {
+		return nil, err
+	}
 	return a, nil
 }
 func (a *App) Close() {
@@ -82,10 +86,13 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/sites/{id}", a.auth(a.deleteSite))
 	mux.HandleFunc("POST /api/sites/{id}/apply", a.auth(a.applySite))
 	mux.HandleFunc("POST /api/sites/{id}/check", a.auth(a.checkSite))
+	mux.HandleFunc("GET /api/logging", a.auth(a.loggingStatus))
+	mux.HandleFunc("POST /api/jobs/clear", a.auth(a.clearFinishedJobs))
 	mux.HandleFunc("GET /api/jobs", a.auth(a.jobs))
 	mux.HandleFunc("GET /api/jobs/{id}", a.auth(a.job))
 	mux.HandleFunc("GET /api/backup", a.auth(a.backup))
-	mux.HandleFunc("POST /api/backup/inspect", a.auth(a.inspectBackup))
+	mux.HandleFunc("POST /api/backup/inspect", a.auth(a.inspectWebBackup))
+	a.backupRoutes(mux)
 	assets, _ := fs.Sub(webFiles, "web")
 	files := http.FileServer(http.FS(assets))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -206,7 +213,7 @@ func (a *App) auth(next http.HandlerFunc) http.HandlerFunc {
 }
 func (a *App) sessionInfo(w http.ResponseWriter, r *http.Request) {
 	_, s, ok := a.getSession(r)
-	value := map[string]any{"initialized": true, "authenticated": ok, "version": Version}
+	value := map[string]any{"initialized": true, "authenticated": ok, "version": Version, "executionMode": "selfhost", "authMode": "password"}
 	if ok {
 		value["csrfToken"] = s.CSRF
 		value["username"] = a.store.Read().Username
@@ -323,6 +330,11 @@ func (a *App) lockOperation(w http.ResponseWriter) bool {
 		failure(w, 409, "busy", "已有操作正在执行，请稍候刷新")
 		return false
 	}
+	if err := a.resumeRestore(); err != nil {
+		a.opMu.Unlock()
+		failure(w, 409, "restore_pending", "恢复状态尚待协调："+err.Error())
+		return false
+	}
 	return true
 }
 func publicProvider(p Provider) Provider {
@@ -371,11 +383,11 @@ func (a *App) saveProvider(w http.ResponseWriter, r *http.Request) {
 	} else {
 		id = randomID()
 	}
-	if strings.TrimSpace(input.Name) == "" || len(input.Name) > 100 || validDomain(input.Zone, false) != nil || (input.Type != "cloudflare" && input.Type != "alidns") {
+	if strings.TrimSpace(input.Name) == "" || len(input.Name) > 100 || validDomain(input.Zone, false) != nil || !supportedDNSProvider(input.Type) {
 		failure(w, 400, "invalid_provider", "请填写有效名称、服务商和根域名区域")
 		return
 	}
-	if input.ZoneID != "" && !regexpZoneID(input.ZoneID) {
+	if input.Type == "cloudflare" && input.ZoneID != "" && !regexpZoneID(input.ZoneID) {
 		failure(w, 400, "invalid_zone", "Cloudflare Zone ID格式不正确")
 		return
 	}
@@ -628,7 +640,7 @@ func (a *App) status(w http.ResponseWriter, r *http.Request) {
 		state = "attention"
 		message = "存在待协调配置，请查看诊断"
 	}
-	respond(w, 200, map[string]any{"version": Version, "managementDomain": a.cfg.ManagementDomain, "caddy": map[string]any{"available": e == nil, "state": state, "message": message}, "siteCount": len(st.Sites), "appliedCount": len(st.Applied), "dnsProviderCount": len(st.Providers)})
+	respond(w, 200, map[string]any{"executionMode": "selfhost", "authMode": "password", "version": Version, "managementDomain": a.cfg.ManagementDomain, "caddy": map[string]any{"available": e == nil, "state": state, "message": message}, "siteCount": len(st.Sites), "appliedCount": len(st.Applied), "dnsProviderCount": len(st.Providers)})
 }
 
 type Check struct {
@@ -717,7 +729,10 @@ func (a *App) diagnostics(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	if a.opMu.TryLock() {
-		e := a.reconcile(ctx)
+		e := a.resumeRestore()
+		if e == nil {
+			e = a.reconcile(ctx)
+		}
 		a.opMu.Unlock()
 		if e != nil {
 			add("网关配置", "error", e.Error())

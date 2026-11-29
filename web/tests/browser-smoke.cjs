@@ -8,6 +8,7 @@ const fs = require("node:fs"),
   os = require("node:os"),
   { spawn } = require("node:child_process"),
   assert = require("node:assert/strict");
+const isCF = process.env.HTTPS_TEST_MODE === "cloudflare";
 const base = process.env.HTTPS_TEST_URL,
   user = process.env.HTTPS_TEST_USERNAME,
   password = process.env.HTTPS_TEST_PASSWORD;
@@ -292,6 +293,29 @@ async function request(api, method = "GET", body) {
     });
     await go("providers");
     await click('[data-action="new-provider"]');
+    assert.equal(
+      await evaluate(
+        'document.querySelectorAll("#editor [name=type] option").length',
+      ),
+      10,
+    );
+    for (const type of [
+      "dnspod",
+      "route53",
+      "volcengine",
+      "porkbun",
+      "cloudflare",
+    ]) {
+      await fill('[name="type"]', type);
+      assert.ok(
+        await evaluate(
+          'document.querySelector("#editor a[target=_blank]").href.startsWith("https://")',
+        ),
+      );
+    }
+    pass(
+      "ten provider catalog renders corresponding fields and official links",
+    );
     await fill('[name="name"]', "UI 自动测试连接");
     await fill('[name="zone"]', "ui-smoke.invalid");
     await fill('[name="apiToken"]', "isolated-ui-test-not-a-live-token");
@@ -325,7 +349,10 @@ async function request(api, method = "GET", body) {
     await click('[data-action="new-site"]');
     await fill('[name="name"]', "UI 自动测试网站");
     await fill('[name="domains"]', "https://bad.example.com");
-    await fill('[name="upstream"]', "http://127.0.0.1:19091");
+    await fill(
+      '[name="upstream"]',
+      isCF ? "https://origin.example.net" : "http://127.0.0.1:19091",
+    );
     await submit('[data-form="site"]');
     await until(
       () => exists("#editor .form-error:not([hidden])"),
@@ -386,26 +413,62 @@ async function request(api, method = "GET", body) {
     }
     await shot("03-sites-desktop");
     await click('[data-action="check-site"][data-id="' + site.id + '"]');
-    await until(() => exists("#editor[open]"), "site check dialog", 35000);
-    assert.match(await text(), /域名解析/);
-    assert.match(await text(), /上游服务/);
-    assert.match(await text(), /HTTPS 证书/);
-    pass("site check shows actual component results");
-    await shot("04-site-check");
-    await click('#editor [data-action="close-dialog"]');
+    if (isCF) {
+      await until(
+        async () => (await text()).includes("站点未应用"),
+        "unapplied CF site check explains prerequisite",
+      );
+      pass(
+        "Cloudflare draft check explains that domain binding must be applied",
+      );
+    } else {
+      await until(() => exists("#editor[open]"), "site check dialog", 35000);
+      assert.match(await text(), /域名解析/);
+      assert.match(await text(), /上游服务/);
+      assert.match(await text(), /HTTPS 证书/);
+      pass("site check shows actual component results");
+      await shot("04-site-check");
+      await click('#editor [data-action="close-dialog"]');
+    }
     await go("backup");
+    await click('[data-action="new-storage"]');
+    await fill('[name="name"]', "UI本机备份");
+    await fill('[name="storageType"]', "local");
+    await submit('[data-form="storage"]');
+    await until(
+      () => evaluate('!document.getElementById("editor").open'),
+      "storage saved",
+    );
+    let targets = (await request("/storage")).body.data;
+    const target = targets.find((t) => t.name === "UI本机备份");
+    assert.ok(target);
+    await click('[data-action="test-storage"][data-id="' + target.id + '"]');
+    await click('[data-action="list-backups"][data-id="' + target.id + '"]');
+    await until(() => exists('#backup-files[data-target-id="' + target.id + '"][aria-busy="false"]'), "backup listing finished before editing plan");
+    await fill('[data-form="backup-plan"] [name="time"]', "05:30");
+    await fill('[data-form="backup-plan"] [name="frequency"]', "weekly");
+    await submit('[data-form="backup-plan"]');
+    await until(
+      async () => (await request("/backup/plan")).body.data.time === "05:30",
+      "plan saved",
+    );
+    assert.match(await text(), /上海/);
+    pass(
+      "storage form and Shanghai weekly backup plan persist through real API",
+    );
+    await shot("05a-storage-backup-plan");
     await click('[data-action="download-backup"]');
     await until(
       () =>
         fs
           .readdirSync(path.join(evidence, "downloads"))
-          .some((x) => x.endsWith(".zip")),
+          .some((x) => x.endsWith(isCF ? ".json" : ".zip")),
       "backup download",
       30000,
     );
     const backup = fs
       .readdirSync(path.join(evidence, "downloads"))
-      .find((x) => x.endsWith(".zip"));
+      .find((x) => x.endsWith(isCF ? ".json" : ".zip"));
     const root = await command("DOM.getDocument"),
       node = await command("DOM.querySelector", {
         nodeId: root.root.nodeId,
@@ -421,7 +484,7 @@ async function request(api, method = "GET", body) {
       "backup summary",
       30000,
     );
-    assert.match(await text(), /网关备份/);
+    assert.match(await text(), /备份摘要/);
     pass("real backup download and upload inspect");
     await shot("05-backup-desktop");
     await go("diagnostics");
@@ -492,6 +555,18 @@ async function request(api, method = "GET", body) {
     assert.ok(!r.body.data.some((x) => x.id === p.id));
     pass("confirmed deletes remove only test records");
     await go("settings");
+    await until(() => exists('[data-action="clear-jobs"]'), "logging card loaded");
+    assert.match(await text(), /日志与空间/);
+    r = await request("/logging");
+    assert.equal(r.status, 200);
+    assert.equal(r.body.data.mode, isCF ? "cloudflare" : "selfhost");
+    assert.equal(r.body.data.taskLimit, isCF ? 50 : 100);
+    if (!isCF) assert.equal(r.body.data.verified, false);
+    await click('[data-action="clear-jobs"]');
+    await until(async () => (await text()).includes("已清理完成的任务记录"), "finished jobs cleared");
+    r = await request("/jobs");
+    assert.ok(r.body.data.every((job) => ["running", "queued"].includes(job.state)));
+    pass("logging card reflects runtime and clears only completed task records");
     await click('[data-action="change-password"]');
     await fill('[name="currentPassword"]', password);
     await fill('[name="newPassword"]', password + "X");
@@ -521,6 +596,25 @@ async function request(api, method = "GET", body) {
     await submit('[data-form="login"]');
     await until(() => exists(".workspace"), "restored password login");
     pass("password change closes modal and requires fresh session");
+    await go("backup");
+    await click('[data-action="confirm-restore"]');
+    await submit('[data-form="confirm-restore"]');
+    await until(
+      () => exists('[data-form="login"]'),
+      "restore invalidates session",
+      30000,
+    );
+    await fill('[name="username"]', user);
+    await fill('[name="password"]', password);
+    await submit('[data-form="login"]');
+    await until(() => exists(".workspace"), "restore administrator login");
+    const restored = await request(isCF ? "/status" : "/backup/restore/status");
+    const rt = isCF ? restored.body.data.restoreTask : restored.body.data;
+    assert.ok(["succeeded", "completed", "pending"].includes(rt.state));
+    const restoredSites = (await request("/sites")).body.data;
+    assert.ok(restoredSites.some((x) => x.name === "UI 自动测试网站"));
+    pass("web confirm restores backup and permits fresh administrator login");
+    await shot("10-restored-web-summary");
     await click('[data-action="logout"]');
     await until(() => exists('[data-form="login"]'), "logout");
     pass("logout returns to login");

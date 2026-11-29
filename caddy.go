@@ -196,7 +196,7 @@ func (a *App) reconcile(ctx context.Context) error {
 		}
 	}
 	if st.AppliedHash == "" {
-		expected, e := renderConfig(a.cfg, st.Applied)
+		expected, e := renderConfig(a.runtimeConfig(), st.Applied)
 		if e != nil {
 			return e
 		}
@@ -225,7 +225,7 @@ func (a *App) applyConfig(ctx context.Context, site Site, remove bool) error {
 	} else {
 		applied[site.ID] = site
 	}
-	raw, e := renderConfig(a.cfg, applied)
+	raw, e := renderConfig(a.runtimeConfig(), applied)
 	if e != nil {
 		return e
 	}

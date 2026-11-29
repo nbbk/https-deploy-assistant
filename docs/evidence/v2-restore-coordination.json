@@ -1,0 +1,29 @@
+{
+  "version": "0.2.0",
+  "issue": "Cloudflare restore coordination escalation v2",
+  "scope": [
+    "whole-task native lock and restore-token exception",
+    "persisted detach stage for changed owned domains",
+    "idempotent durable removal checkpoint",
+    "cancel keeps current applied state and compatible drafts; target and pre-restore copy retained",
+    "portable editable drafts and explicit retry",
+    "safe release only for proven preflight failure without external effects"
+  ],
+  "specializedTestsPassed": 8,
+  "fullWorkerSuite": {
+    "passed": 55,
+    "failed": 0,
+    "skipped": 0
+  },
+  "typecheck": "passed",
+  "runtime": "Node D1/Cloudflare API mocks; independent real workerd evidence in v2-workerd-result.json",
+  "publicCloudflareCalls": false,
+  "independentReview": "PASS by separate reviewer",
+  "sourceSha256": {
+    "cloudflare/src/index.ts": "e9b7a193be266b5db5a1c154c1cada5c1aa1a126506964e3123a67459659b75e",
+    "cloudflare/src/store.ts": "3c9b4202fd6f5fa82c0ffebf71cfaae006209e8c12b9838fa7c28302b603268b",
+    "cloudflare/src/portable.ts": "71b1caae1cda693524414a13b8aeefbc8ec61edac1631938a08c28acf3340bf0",
+    "cloudflare/src/storage.ts": "6830ede78dee1392b447129b32c0345e20a4fcb67564ca83b96ba3bf79400311",
+    "cloudflare/tests/restore-coordination.test.ts": "9d09dc07c599bcc8ae2d10be43fc2122b29a2ebf65cddc34b09c6433e3113192"
+  }
+}

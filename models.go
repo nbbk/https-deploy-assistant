@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const Version = "0.1.0"
+const Version = "0.2.0"
 const backupFormat = "https-assistant-gateway-v1"
 
 type Config struct {
@@ -78,15 +78,18 @@ type Journal struct {
 	Delete     bool            `json:"delete"`
 }
 type State struct {
-	Schema       int                 `json:"schema"`
-	Username     string              `json:"username"`
-	PasswordHash string              `json:"passwordHash"`
-	Providers    map[string]Provider `json:"providers"`
-	Sites        map[string]Site     `json:"sites"`
-	Applied      map[string]Site     `json:"applied"`
-	Jobs         []Job               `json:"jobs"`
-	AppliedHash  string              `json:"appliedHash"`
-	Journal      *Journal            `json:"journal,omitempty"`
+	CaddyData    string                   `json:"caddyData,omitempty"`
+	Storage      map[string]StorageTarget `json:"storage,omitempty"`
+	Schedule     BackupPlan               `json:"schedule"`
+	Schema       int                      `json:"schema"`
+	Username     string                   `json:"username"`
+	PasswordHash string                   `json:"passwordHash"`
+	Providers    map[string]Provider      `json:"providers"`
+	Sites        map[string]Site          `json:"sites"`
+	Applied      map[string]Site          `json:"applied"`
+	Jobs         []Job                    `json:"jobs"`
+	AppliedHash  string                   `json:"appliedHash"`
+	Journal      *Journal                 `json:"journal,omitempty"`
 }
 
 func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }

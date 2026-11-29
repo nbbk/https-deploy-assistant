@@ -1,0 +1,30 @@
+{
+  "$schema": "cloudflare/node_modules/wrangler/config-schema.json",
+  "name": "https-deploy-assistant",
+  "main": "cloudflare/src/index.ts",
+  "compatibility_date": "2026-11-29",
+  "workers_dev": true,
+  "keep_vars": true,
+  "assets": {
+    "directory": "web",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "https-deploy-assistant"
+    }
+  ],
+  "vars": {
+    "WORKER_NAME": "https-deploy-assistant"
+  },
+  "observability": {
+    "enabled": false
+  },
+  "triggers": {
+    "crons": [
+      "* * * * *"
+    ]
+  }
+}

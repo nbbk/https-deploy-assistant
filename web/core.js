@@ -64,7 +64,7 @@
       ),
     );
   }
-  function validateSite(site) {
+  function validateSite(site, mode) {
     if (!site.name.trim()) return "请填写站点名称。";
     if (!site.domains.length) return "请填写至少一个域名。";
     const domain =
@@ -86,7 +86,7 @@
       (url.pathname !== "" && url.pathname !== "/")
     )
       return "上游地址只支持 HTTP 或 HTTPS 主机和端口，不包含账号、路径或参数。";
-    if (site.providerId && !site.ipv4 && !site.ipv6)
+    if (mode !== "cloudflare" && site.providerId && !site.ipv4 && !site.ipv6)
       return "选择自动 DNS 后，请填写要解析到的服务器 IPv4 或 IPv6。";
     return "";
   }
@@ -111,16 +111,34 @@
       zoneId: String(form.get("zoneId") || "").trim(),
       credentials: {},
     };
-    if (p.type === "cloudflare") {
-      if (form.get("apiToken"))
-        p.credentials.apiToken = String(form.get("apiToken"));
-    } else {
-      if (form.get("accessKeyId"))
-        p.credentials.accessKeyId = String(form.get("accessKeyId"));
-      if (form.get("accessKeySecret"))
-        p.credentials.accessKeySecret = String(form.get("accessKeySecret"));
-    }
+    const keys = form.getAll("credentialKey");
+    const fields = keys.length
+      ? keys
+      : p.type === "cloudflare"
+        ? ["apiToken"]
+        : ["accessKeyId", "accessKeySecret"];
+    fields.forEach((key) => {
+      if (form.get(key)) p.credentials[key] = String(form.get(key));
+    });
+    if (!Object.keys(p.credentials).length) delete p.credentials;
     return p;
+  }
+  function restoreResultMatches(result, taskId) {
+    return !!result && result.id === taskId && typeof result.state === "string";
+  }
+  function restoreFinished(previous, next) {
+    return previous === "pending" && next !== "pending";
+  }
+  function restoreControls(task, pending, now = Date.now()) {
+    const idle = Number(task?.lease || 0) <= now;
+    return {
+      resume:
+        task?.state === "pending" && idle && Number(pending?.lease || 0) <= now,
+      cancel:
+        ["pending", "failed", "needs_edit"].includes(task?.state) &&
+        idle &&
+        !pending,
+    };
   }
   return {
     escape,
@@ -130,5 +148,8 @@
     validateSite,
     sitePayload,
     providerPayload,
+    restoreControls,
+    restoreFinished,
+    restoreResultMatches,
   };
 });

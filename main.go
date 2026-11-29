@@ -96,6 +96,9 @@ func run(args []string) error {
 	}
 	defer store.Close()
 	if args[0] == "render" {
+		if store.Read().CaddyData != "" {
+			cfg.CaddyData = store.Read().CaddyData
+		}
 		b, e := renderConfig(cfg, store.Read().Applied)
 		if e != nil {
 			return e
@@ -114,6 +117,7 @@ func run(args []string) error {
 	server := &http.Server{Addr: cfg.Listen, Handler: app.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 60 * time.Second, WriteTimeout: 120 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
 	stop, done := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer done()
+	go app.scheduleLoop(stop)
 	go func() {
 		<-stop.Done()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

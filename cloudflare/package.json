@@ -1,0 +1,18 @@
+{
+  "name": "https-deploy-assistant-cloudflare",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --config ../wrangler.jsonc --persist-to ../.local/workerd",
+    "check": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "build": "wrangler deploy --config ../wrangler.jsonc --dry-run --outdir ../.local/worker-build",
+    "deploy": "wrangler deploy --config ../wrangler.jsonc"
+  },
+  "devDependencies": {
+    "wrangler": "4.169.0",
+    "typescript": "7.0.2",
+    "@cloudflare/workers-types": "5.20261129.1"
+  }
+}
