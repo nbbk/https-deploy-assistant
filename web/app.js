@@ -22,11 +22,15 @@
     selectedTarget: "",
     error: "",
     busy: false,
+    certificates: [],
+    migration: null,
+    before: null,
   };
   const navs = [
     ["overview", "总览", "◈"],
     ["sites", "网站与域名", "◎"],
     ["providers", "DNS 连接", "⌘"],
+    ["certificates", "证书管理", "◇"],
     ["diagnostics", "运行诊断", "⌁"],
     ["backup", "备份与恢复", "▣"],
     ["settings", "管理设置", "⚙"],
@@ -304,6 +308,7 @@
     return (
       {
         sites: renderSites,
+        certificates: renderCertificates,
         providers: renderProviders,
         diagnostics: renderDiagnostics,
         backup: renderBackup,
@@ -389,7 +394,7 @@
             '</strong><div class="domain-list">' +
             s.domains.map((d) => "<span>" + e(d) + "</span>").join("") +
             "</div>" +
-            (!s.enabled ? '<span class="subtle-tag">已停用</span>' : "") +
+            (!s.enabled ? '<span class="subtle-tag">'+(s.status==='draft'?'草稿未启用':'已停用')+'</span>' : "") +
             "</td><td>" +
             badge(s.status) +
             (s.lastError
@@ -412,6 +417,7 @@
             (short
               ? ""
               : button("apply-site", "应用", "text accent", s.id) +
+                button("quick-site", "更多操作", "text", s.id) +
                 button("delete-site", "删除", "text danger", s.id)) +
             "</div></td></tr>",
         )
@@ -423,8 +429,10 @@
     return (
       heading(
         "网站与域名",
-        "管理域名、上游和 HTTPS。保存配置后，点击“应用”才会更新 DNS 与网关。",
-        button("refresh", "刷新") + button("new-site", "添加网站", "primary"),
+        "添加网站后可测试连接并直接应用；已有域名可在“更多操作”中预览迁入。",
+        button("refresh", "刷新") +
+          button("batch-check", "批量检查") +
+          button("new-site", "添加网站", "primary"),
       ) +
       '<div class="notice"><strong>应用配置与证书就绪是两种状态。</strong><p>应用成功表示网关已加载配置；首次证书签发可能仍在进行，请点击“检查”确认 DNS、上游与实际 HTTPS。</p></div><section class="panel">' +
       siteTable(state.sites) +
@@ -574,7 +582,8 @@
       heading(
         "备份、恢复与迁移",
         "配置存储位置，自动备份，或选择文件恢复。",
-        button("refresh-backup", "刷新"),
+        button("refresh-backup", "刷新") +
+          button("recovery-before", "恢复前副本"),
       ) +
       '<div class="notice"><strong>' +
       (cf ? "Cloudflare 云端版" : "自有服务器版") +
@@ -1126,6 +1135,7 @@
       api("/storage"),
       api("/backup/plan"),
       api("/logging"),
+      api("/certificates"),
     ]);
     if (gen !== generation || !state.session?.authenticated) return;
     ["status", "sites", "providers", "jobs"].forEach((key, i) => {
@@ -1137,6 +1147,8 @@
     if (result[5].status === "fulfilled") state.storage = result[5].value || [];
     if (result[6].status === "fulfilled") state.plan = result[6].value || {};
     if (result[7].status === "fulfilled") state.logging = result[7].value;
+    if (result[8].status === "fulfilled")
+      state.certificates = result[8].value || [];
     if (mode() === "selfhost") {
       try {
         const restored = await api("/backup/restore/status");
@@ -1215,6 +1227,444 @@
       schedulePoll();
     }, 2500);
   }
+
+  function renderRoutes(routes) {
+    return (
+      '<section class="route-editor"><h3>按路径分流（可选）</h3><p class="muted">最长路径段前缀优先；同长度按列表顺序。/api 匹配 /api 和 /api/…，不匹配 /apix。默认保留路径和参数。</p><div id="route-list">' +
+      routes.map(routeRow).join("") +
+      "</div>" +
+      button("add-route", "添加路径规则") +
+      "</section>"
+    );
+  }
+  function routeRow(r = {}) {
+    return (
+      '<div class="route-row"><input type="hidden" name="routeId" value="' +
+      e(r.id || "") +
+      '">' +
+      field("路径前缀", "routePrefix", r.pathPrefix || "/api", {
+        required: true,
+      }) +
+      field("规则上游", "routeUpstream", r.upstream || "", {
+        required: true,
+        placeholder: "http://127.0.0.1:8081",
+      }) +
+      '<label>状态<select name="routeEnabled"><option value="true">启用</option><option value="false" ' +
+      (r.enabled === false ? "selected" : "") +
+      '>停用</option></select></label><label>转发路径<select name="routeStrip"><option value="false">保留完整路径</option><option value="true" ' +
+      (r.stripPrefix ? "selected" : "") +
+      '>移除匹配前缀</option></select></label><div class="row-actions">' +
+      button("route-up", "上移", "text") +
+      button("route-down", "下移", "text") +
+      button("remove-route", "移除", "text danger") +
+      "</div></div>"
+    );
+  }
+  function renderCertificates() {
+    const certs = state.certificates,
+      warnings = certs.filter(
+        (x) => typeof x.daysRemaining === "number" && x.daysRemaining <= 30,
+      );
+    return (
+      heading(
+        "证书管理",
+        "查看检查结果与实际有效期；平台未提供期限时明确显示未知。",
+        button("refresh", "刷新"),
+      ) +
+      (warnings.length
+        ? '<div class="notice"><strong>' +
+          warnings.length +
+          " 个域名的证书已到期或将在30天内到期</strong><p>请检查解析和签发结果；这里不会发送外部邮件。</p></div>"
+        : "") +
+      '<section class="panel">' +
+      (certs.length
+        ? '<div class="table-scroll"><table><thead><tr><th>域名</th><th>状态</th><th>有效期</th><th>说明</th><th>操作</th></tr></thead><tbody>' +
+          certs
+            .map(
+              (c) =>
+                "<tr><td>" +
+                e(c.domain) + ((c.active||c.applied)?"<small>当前运行</small>":c.draft?"<small>未应用草稿</small>":"") +
+                "</td><td>" +
+                badge(c.status) +
+                "</td><td>" +
+                (c.expiresAt ? C.date(c.expiresAt) : (mode()==="cloudflare"?"平台托管／尚无期限":"尚无可读取期限")) +
+                (typeof c.daysRemaining === "number"
+                  ? "<small>剩余 " + e(c.daysRemaining) + " 天</small>"
+                  : "") +
+                "</td><td>" +
+                e(c.message || "") +
+                (c.manualRenewReason || c.reason
+                  ? "<small>" + e(c.manualRenewReason || c.reason) + "</small>"
+                  : "") +
+                (c.autoRenew
+                  ? "<small>自动续期已由网关／平台管理</small>"
+                  : "") +
+                (mode() === "cloudflare"
+                  ? '<a href="https://dash.cloudflare.com/" target="_blank" rel="noopener noreferrer">打开 Cloudflare 控制台 ↗</a>'
+                  : "") +
+                "<small>最近检查 " +
+                C.date(c.checkedAt) +
+                '</small></td><td><div class="row-actions">' +
+                button("check-site", "重新检查", "text", c.siteId) +
+                (c.retryable === false
+                  ? ""
+                  : button("retry-cert", mode() === "cloudflare" ? "重试验证" : "重试申请", "text", c.siteId)) +
+                (c.manualRenewSupported
+                  ? button(
+                      "manual-renew",
+                      "提前手动续期",
+                      "text",
+                      c.siteId + "|" + c.domain,
+                    )
+                  : "") +
+                "</div></td></tr>",
+            )
+            .join("") +
+          "</tbody></table></div>"
+        : empty(
+            "尚无证书检查记录",
+            "添加网站并应用后，点击检查读取实际 HTTPS 状态。",
+          )) +
+      "</section>"
+    );
+  }
+  async function featureAction(name, id, el) {
+    if (name === "manual-renew") {
+      const [siteId, domain] = id.split("|");
+      openDialog(
+        "提前手动续期",
+        modalForm(
+          "<p>为 " +
+            e(domain) +
+            ' 提交真实续期任务。签发结果和有效期以任务及重新检查为准。</p><input type="hidden" name="domain" value="' +
+            e(domain) +
+            '">',
+          "确认提交续期",
+          "manual-renew",
+          siteId,
+        ),
+      );
+      return true;
+    }
+    if (name === "add-route") {
+      document
+        .getElementById("route-list")
+        .insertAdjacentHTML("beforeend", routeRow());
+      return true;
+    }
+    if (["route-up", "route-down", "remove-route"].includes(name)) {
+      const row = el.closest(".route-row");
+      if (name === "remove-route") row.remove();
+      else if (name === "route-up" && row.previousElementSibling)
+        row.previousElementSibling.before(row);
+      else if (name === "route-down" && row.nextElementSibling)
+        row.nextElementSibling.after(row);
+      return true;
+    }
+    if (name === "preview-site") {
+      await action(el, async () => {
+        const form = dialog.querySelector("form");
+        const site = C.sitePayload(new FormData(form)),
+          error = C.validateSite(site, mode());
+        if (error) return formError(error);
+        if (form.dataset.id) site.id = form.dataset.id;
+        const r = await api("/sites/preview", {
+          method: "POST",
+          body: { site },
+        });
+        document.getElementById("site-preview").innerHTML =
+          '<div class="notice"><strong>' +
+          (r.valid ? "配置检查完成" : "请修正配置") +
+          "</strong>" +
+          (r.upstreams || [])
+            .map(
+              (x) =>
+                "<p>" +
+                e(x.url) +
+                " · " +
+                e(x.message || (x.ok ? "连接正常" : "连接失败")) +
+                "</p>",
+            )
+            .join("") +
+          (r.warnings || []).map((x) => "<p>" + e(x) + "</p>").join("") +
+          "</div>";
+      });
+      return true;
+    }
+    if (name === "quick-site") {
+      const s = state.sites.find((x) => x.id === id);
+      openDialog(
+        "维护 · " + s.name,
+        '<div class="dialog-body"><div class="quick-actions">' +
+          button("pause-site", "暂停并应用", "secondary", id) + button("resume-site", "恢复并应用", "secondary", id) +
+          button("copy-site", "复制为新草稿", "secondary", id) +
+          button("change-upstream", "更换后端并应用", "secondary", id) +
+          button("migration-preview", "已有域名迁入", "secondary", id) +
+          button("migration-undo", "撤回最近迁入", "secondary", id) +
+          '</div><p class="muted">启停和更换后端会提交应用任务；任务成功后才代表生效。</p></div>',
+      );
+      return true;
+    }
+    if (["pause-site", "resume-site", "retry-cert"].includes(name)) {
+      await action(el, async () => {
+        const path =
+          name === "retry-cert"
+            ? "/certificates/" + encodeURIComponent(id) + "/retry"
+            : "/sites/" +
+              encodeURIComponent(id) +
+              "/" +
+              (name === "pause-site" ? "pause" : "resume");
+        const job = await api(path, { method: "POST", body: {} });
+        closeDialog();
+        toast(job.message || "任务已提交，请查看执行结果。");
+        await refresh(false);
+      });
+      return true;
+    }
+    if (name === "copy-site" || name === "change-upstream") {
+      const s = state.sites.find((x) => x.id === id);
+      openDialog(
+        name === "copy-site" ? "复制网站为草稿" : "更换后端",
+        modalForm(
+          name === "copy-site"
+            ? field("新网站名称", "name", s.name + " 副本", {
+                required: true,
+              }) +
+                field("新域名", "domains", "", {
+                  required: true,
+                  help: "必须使用新域名；原域名绑定不会复制。",
+                })
+            : field("新上游地址", "upstream", s.upstream, { required: true }),
+          name === "copy-site" ? "创建草稿" : "保存并应用",
+          name,
+          id,
+        ),
+      );
+      return true;
+    }
+    if (name === "batch-check") {
+      openDialog(
+        "批量检查",
+        modalForm(
+          "<p>每批最多选择5个网站，逐项显示结果。</p>" +
+            state.sites
+              .map(
+                (x) =>
+                  '<label class="check-row"><input type="checkbox" name="ids" value="' +
+                  e(x.id) +
+                  '">' +
+                  e(x.name) +
+                  "</label>",
+              )
+              .join(""),
+          "开始检查",
+          "batch-check",
+        ),
+      );
+      return true;
+    }
+    if (name === "migration-preview") {
+      await action(el, async () => {
+        const target = state.sites.find(site => site.id === id);
+        if (!target) throw Error("网站已变更，请刷新后重新预览。");
+        const r = await api(
+          "/sites/" + encodeURIComponent(id) + "/migration/preview",
+          { method: "POST", body: {} },
+        );
+        state.migration = { ...r, siteId: id };
+        openDialog(
+          "预览域名迁入",
+          modalForm(
+            "<p>" +
+              e(r.message || "以下旧解析将按本网站配置迁入。确认前请核对。") +
+              '</p><div class="table-scroll"><table><thead><tr><th>名称</th><th>类型</th><th>当前值</th></tr></thead><tbody>' +
+              (r.records || [])
+                .map(
+                  (x) =>
+                    "<tr><td>" +
+                    e(x.name || x.domain) +
+                    "</td><td>" +
+                    e(x.type) +
+                    "</td><td>" +
+                    e(x.content || x.value) +
+                    "</td></tr>",
+                )
+                .join("") +
+              "</tbody></table></div>" +
+              '<div class="notice compact"><strong>' + e(C.migrationTargetSummary(target, mode())) + '</strong></div>' +
+              (r.canMigrate
+                ? ""
+                : '<p class="error-text">当前不能迁入，请先处理上述问题。</p>'),
+            "确认替换并迁入",
+            "migration-confirm",
+            id,
+          ),
+        );
+        if (!r.canMigrate)
+          dialog.querySelector("[type=submit]").disabled = true;
+      });
+      return true;
+    }
+    if (name === "migration-undo") {
+      openDialog(
+        "撤回最近迁入",
+        modalForm(
+          "<p>恢复最近迁入前保存的解析值。若解析已被其他操作修改，系统会提示重新核对。</p>",
+          "确认撤回",
+          "migration-undo",
+          id,
+        ),
+      );
+      return true;
+    }
+    if (name === "recovery-before") {
+      await action(el, async () => {
+        state.before = await api("/backup/recovery-before");
+        openDialog(
+          "恢复前副本",
+          '<div class="dialog-body">' +
+            (state.before.available
+              ? "<p>保存于 " +
+                C.date(state.before.createdAt) +
+                '，包含配置和敏感恢复材料，请妥善保管。</p><div class="row-actions">' +
+                button("download-before", "下载副本") +
+                button("inspect-before", "查看摘要并回退", "primary") +
+                "</div>"
+              : "<p>尚无恢复前副本。执行恢复前，系统会先准备当前配置副本。</p>") +
+            "</div>",
+        );
+      });
+      return true;
+    }
+    if (name === "download-before") {
+      await action(el, async () =>
+        download(
+          await api("/backup/recovery-before/download", { download: true }),
+          "https-assistant-before." +
+            (mode() === "cloudflare" ? "json" : "zip"),
+        ),
+      );
+      return true;
+    }
+    if (name === "inspect-before") {
+      await action(el, async () => {
+        const b = await api("/backup/recovery-before/download", {
+          download: true,
+        });
+        state.backupSource = {
+          file: new File(
+            [b],
+            "recovery-before." + (mode() === "cloudflare" ? "json" : "zip"),
+          ),
+        };
+        state.backup = await api("/backup/recovery-before/inspect", {
+          method: "POST",
+          body: {},
+        });
+        closeDialog();
+        location.hash = "backup";
+        state.page = "backup";
+        render();
+      });
+      return true;
+    }
+    return false;
+  }
+  async function featureSubmit(kind, data, id, submit) {
+    if (
+      ![
+        "manual-renew",
+        "copy-site",
+        "change-upstream",
+        "batch-check",
+        "migration-confirm",
+        "migration-undo",
+      ].includes(kind)
+    )
+      return false;
+    busy(submit, true);
+    try {
+      let r;
+      if (kind === "manual-renew")
+        r = await api("/certificates/renew", {
+          method: "POST",
+          body: { siteId: id, domain: String(data.get("domain")) },
+        });
+      if (kind === "copy-site")
+        r = await api("/sites/" + encodeURIComponent(id) + "/copy", {
+          method: "POST",
+          body: {
+            name: String(data.get("name") || ""),
+            domains: C.domains(data.get("domains")),
+          },
+        });
+      if (kind === "change-upstream")
+        r = await api("/sites/" + encodeURIComponent(id) + "/upstream", {
+          method: "POST",
+          body: { upstream: String(data.get("upstream") || "").trim() },
+        });
+      if (kind === "migration-confirm" || kind === "migration-undo") {
+        r = await api(
+          "/sites/" +
+            encodeURIComponent(id) +
+            "/migration/" +
+            (kind === "migration-confirm" ? "confirm" : "undo"),
+          {
+            method: "POST",
+            body: {
+              confirm: true,
+              ...(kind === "migration-confirm"
+                ? { token: state.migration.token }
+                : {}),
+            },
+          },
+        );
+        if (r.ok === false) throw Error(r.message || "操作尚未完成，请重试");
+      }
+      if (kind === "batch-check") {
+        const ids = data.getAll("ids");
+        if (!ids.length || ids.length > 5)
+          return formError("请选择1至5个网站。");
+        r = await api("/sites/batch-check", { method: "POST", body: { ids } });
+        openDialog(
+          "批量检查结果",
+          '<div class="dialog-body">' +
+            (r.results || [])
+              .map(
+                (x) =>
+                  '<div class="notice"><strong>' +
+                  e(
+                    state.sites.find((s) => s.id === x.siteId)?.name ||
+                      x.siteId,
+                  ) +
+                  " · " +
+                  (x.ok ? "通过" : "需处理") +
+                  "</strong><p>" +
+                  e(x.message || "") +
+                  "</p>" +
+                  e(JSON.stringify(x.checks || {})) +
+                  "</div>",
+              )
+              .join("") +
+            "</div>",
+        );
+        return true;
+      }
+      closeDialog();
+      toast(
+        r.message ||
+          (kind === "copy-site"
+            ? "已创建草稿，请检查后应用。"
+            : "操作已提交，请查看实际任务结果。"),
+      );
+      await refresh(false);
+    } catch (err) {
+      formError(errorMessage(err));
+    } finally {
+      if (submit.isConnected) busy(submit, false);
+    }
+    return true;
+  }
   function siteEditor(id) {
     const s = state.sites.find((x) => x.id === id) || {
       name: "",
@@ -1228,7 +1678,7 @@
       streaming: false,
     };
     const body =
-      '<div class="form-grid">' +
+      '<ol class="wizard-steps"><li>1 · 填写网站</li><li>2 · 测试连接</li><li>3 · 保存并应用</li></ol><div class="form-grid">' +
       field("网站名称", "name", s.name, {
         required: true,
         placeholder: "例如：我的业务系统",
@@ -1275,10 +1725,15 @@
       (s.streaming ? "checked" : "") +
       '><span><strong>启用流式响应</strong><small>适用于 SSE、AI 流式输出等长连接业务。</small></span></label><label class="checkbox-field full"><input type="checkbox" name="enabled" ' +
       (s.enabled ? "checked" : "") +
-      '><span>启用这个网站</span></label></div><div class="notice compact">保存后再点击“应用”部署。自有服务器签发证书需要 DNS 正确及 80 / 443 可达；Cloudflare 云端证书由平台托管。瑜伽系统的 APP_URL 和微信域名仍需在对应系统设置。</div>';
+      "><span>启用这个网站</span></label></div>" +
+      renderRoutes(s.routes || []) +
+      '<div id="site-preview" aria-live="polite"></div><div class="notice compact">保存并应用会启动部署任务；仅保存草稿不会改变线上配置。自有服务器签发证书需要 DNS 正确及 80 / 443 可达；Cloudflare 云端证书由平台托管。瑜伽系统的 APP_URL 和微信域名仍需在对应系统设置。</div>';
     openDialog(
       id ? "编辑网站" : "添加网站",
-      modalForm(body, "保存配置", "site", id),
+      modalForm(body, "保存并应用", "site", id).replace(
+        '<button class="button primary" type="submit">',
+        '<button type="button" class="button secondary" data-action="preview-site">测试连接</button><button type="submit" class="button secondary" name="intent" value="draft">仅保存草稿</button><button class="button primary" type="submit">',
+      ),
       true,
     );
   }
@@ -1426,6 +1881,7 @@
   async function handleAction(el) {
     const name = el.dataset.action,
       id = el.dataset.id;
+    if (await featureAction(name, id, el)) return;
     if (name === "clear-jobs") {
       return action(el, async () => {
         await api("/jobs/clear", { method: "POST", body: {} });
@@ -1452,7 +1908,12 @@
     if (name === "edit-provider") return providerEditor(id);
     if (name === "delete-site") return confirmDelete("site", id);
     if (name === "delete-provider") return confirmDelete("provider", id);
-    if (name === "check-site") return checkSite(el, id);
+    if (name === "check-site") {
+      await checkSite(el, id);
+      state.certificates = await api("/certificates");
+      if (state.page === "certificates" && !dialog.open) render();
+      return;
+    }
     if (name === "refresh") return refresh();
     if (name === "reconnect") return start();
     if (name === "apply-site")
@@ -1560,6 +2021,7 @@
     const data = new FormData(form),
       kind = form.dataset.form,
       id = form.dataset.id;
+    if (await featureSubmit(kind, data, id, submit)) return;
     if (await backupSubmit(kind, data, id, submit)) return;
     if (kind === "login") {
       await action(submit, async () => {
@@ -1610,6 +2072,11 @@
       if (err) return formError(err);
       path = "/sites" + (id ? "/" + encodeURIComponent(id) : "");
       method = id ? "PUT" : "POST";
+      if (event.submitter?.value !== "draft") {
+        path = "/sites/save-apply";
+        method = "POST";
+        payload = { site: { ...payload, ...(id ? { id } : {}) } };
+      }
     }
     if (kind === "provider") {
       payload = C.providerPayload(data);
@@ -1649,7 +2116,9 @@
         kind === "delete-site"
           ? "删除任务已提交，请在应用任务中查看结果。"
           : kind === "site"
-            ? "网站配置已保存，点击“应用”开始部署。"
+            ? event.submitter?.value === "draft"
+              ? "网站草稿已保存。"
+              : "部署任务已提交，请查看实际任务结果。"
             : kind === "provider"
               ? "DNS 连接已保存。"
               : kind === "password"

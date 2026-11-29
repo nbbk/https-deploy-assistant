@@ -18,11 +18,13 @@ import (
 )
 
 type DNSRecord struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Type    string `json:"type"`
-	Content string `json:"content"`
-	Proxied bool   `json:"proxied"`
+	ID      string         `json:"id"`
+	Name    string         `json:"name"`
+	Type    string         `json:"type"`
+	Content string         `json:"content"`
+	Proxied bool           `json:"proxied"`
+	TTL     int            `json:"ttl"`
+	Meta    map[string]any `json:"metadata,omitempty"`
 }
 type DNSClient struct {
 	HTTP          *http.Client
@@ -168,8 +170,16 @@ func (d *DNSClient) List(ctx context.Context, p Provider, cred map[string]string
 		return d.extraList(ctx, p, cred, name)
 	}
 	if p.Type == "cloudflare" {
-		var records []DNSRecord
-		e := d.cf(ctx, "GET", "/zones/"+url.PathEscape(p.ZoneID)+"/dns_records?name="+url.QueryEscape(name)+"&per_page=100", cred["apiToken"], nil, &records)
+		var raw []map[string]any
+		e := d.cf(ctx, "GET", "/zones/"+url.PathEscape(p.ZoneID)+"/dns_records?name="+url.QueryEscape(name)+"&per_page=100", cred["apiToken"], nil, &raw)
+		records := []DNSRecord{}
+		for _, v := range raw {
+			b, _ := json.Marshal(v)
+			var rec DNSRecord
+			_ = json.Unmarshal(b, &rec)
+			rec.Meta = selectMetadata(v, "comment", "tags", "settings")
+			records = append(records, rec)
+		}
 		return records, e
 	}
 	var result struct {
@@ -178,6 +188,10 @@ func (d *DNSClient) List(ctx context.Context, p Provider, cred map[string]string
 			Record []struct {
 				RecordID                    string `json:"RecordId"`
 				RR, DomainName, Type, Value string
+				TTL                         int
+				Line                        string
+				Status                      string
+				Weight                      int
 			}
 		}
 	}
@@ -195,7 +209,7 @@ func (d *DNSClient) List(ctx context.Context, p Provider, cred map[string]string
 			domain = r.RR + "." + domain
 		}
 		if domain == name {
-			out = append(out, DNSRecord{ID: r.RecordID, Name: domain, Type: r.Type, Content: r.Value})
+			out = append(out, DNSRecord{ID: r.RecordID, Name: domain, Type: r.Type, Content: r.Value, TTL: r.TTL, Meta: map[string]any{"Line": r.Line, "Status": r.Status, "Weight": r.Weight}})
 		}
 	}
 	return out, nil

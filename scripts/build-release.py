@@ -12,6 +12,10 @@ import subprocess
 import tarfile
 import tempfile
 import zipfile
+import importlib.util
+spec = importlib.util.spec_from_file_location("caddy_builder", Path(__file__).with_name("build-caddy.py"))
+caddy_builder = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(caddy_builder)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -50,6 +54,8 @@ def main():
     build_info['goVersion'] = subprocess.check_output([args.go, 'version'], cwd=ROOT, env=env, text=True).strip()
     args.output.mkdir(parents=True, exist_ok=True)
     checksums = []
+    caddy_source, caddy_info, caddy_work = caddy_builder.prepare(args.go, env, scratch)
+    build_info["caddy"] = caddy_info
     for target in args.targets.split(','):
         if target not in ('linux-amd64', 'linux-arm64', 'windows-amd64'):
             raise ValueError('Unsupported target: ' + target)
@@ -61,9 +67,10 @@ def main():
             binary_name = 'https-assistant.exe' if goos == 'windows' else 'https-assistant'
             buildenv = dict(env, GOOS=goos, GOARCH=goarch)
             run([args.go, 'build', '-trimpath', '-ldflags=-s -w', '-o', str(bundle / binary_name), '.'], buildenv)
+            caddy_builder.build(args.go, buildenv, caddy_source, bundle / ('caddy.exe' if goos == 'windows' else 'caddy'), bundle / 'licenses')
             for folder in ('docs', 'scripts'):
                 shutil.copytree(ROOT / folder, bundle / folder, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
-            for filename in ('README.md', 'API.md', 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md'):
+            for filename in ('README.md', 'API.md', 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'CADDY-EXTENSION.md', 'GO-V3-API.md'):
                 if (ROOT / filename).is_file():
                     shutil.copy2(ROOT / filename, bundle / filename)
             (bundle / 'BUILD-INFO.json').write_text(json.dumps(dict(build_info, target=target), indent=2) + '\n', encoding='utf-8')
@@ -80,19 +87,20 @@ def main():
                 def modes(info):
                     info.uid = info.gid = 0
                     info.uname = info.gname = 'root'
-                    info.mode = 0o755 if info.isdir() or info.name.endswith('/https-assistant') or info.name.endswith('.sh') else 0o644
+                    info.mode = 0o755 if info.isdir() or info.name.endswith(('/https-assistant', '/caddy')) or info.name.endswith('.sh') else 0o644
                     return info
                 with tarfile.open(artifact, 'w:gz') as archive:
                     archive.add(bundle, arcname=name, filter=modes)
             checksum = hashlib.sha256(artifact.read_bytes()).hexdigest()
             checksums.append(checksum + '  ' + artifact.name + '\n')
             print(artifact, 'bytes=' + str(artifact.stat().st_size), 'sha256=' + checksum)
+    shutil.rmtree(caddy_work)
     # Explicit source allowlist: excludes .git/.local/dist and every runtime key/database/backup.
     source_name = 'https-deploy-assistant-' + version + '-source'
     source_files = list(ROOT.glob('*.go'))
-    for filename in ('go.mod', 'go.sum', 'package.json', 'package-lock.json', 'wrangler.jsonc', '.dev.vars.example', '.env.example', '.gitignore', 'README.md', 'API.md', 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md'):
+    for filename in ('go.mod', 'go.sum', 'package.json', 'package-lock.json', 'wrangler.jsonc', '.dev.vars.example', '.env.example', '.gitignore', 'README.md', 'API.md', 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'CADDY-EXTENSION.md', 'GO-V3-API.md'):
         if (ROOT / filename).is_file(): source_files.append(ROOT / filename)
-    for folder in ('web', 'docs', 'scripts', 'tests', '.github', 'providers', 'cloudflare'):
+    for folder in ('web', 'docs', 'scripts', 'tests', '.github', 'providers', 'cloudflare', 'caddy-extension'):
         if (ROOT / folder).is_dir():
             source_files.extend(p for p in (ROOT / folder).rglob('*') if p.is_file() and not any(part in ('__pycache__', 'node_modules', '.wrangler', '.local', 'dist', '.git', 'coverage') for part in p.relative_to(ROOT).parts) and p.suffix not in ('.pyc', '.db', '.sqlite', '.key', '.pem') and (not p.name.startswith(('.env', '.dev.vars')) or p.relative_to(ROOT).as_posix() in ('cloudflare/.dev.vars.example', 'cloudflare/.env.example')))
     source_artifact = args.output / (source_name + '.tar.gz')

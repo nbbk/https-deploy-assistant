@@ -11,6 +11,14 @@
     unchecked: "尚未检查",
     pending: "签发中",
     ready: "证书可用",
+    active: "证书有效",
+    inactive: "尚未上线",
+    valid: "证书有效",
+    expired: "已到期",
+    expiring: "即将到期",
+    managed: "平台托管",
+    unavailable: "未能读取",
+    unknown: "尚无结果",
     queued: "等待执行",
     running: "执行中",
     succeeded: "已完成",
@@ -88,6 +96,24 @@
       return "上游地址只支持 HTTP 或 HTTPS 主机和端口，不包含账号、路径或参数。";
     if (mode !== "cloudflare" && site.providerId && !site.ipv4 && !site.ipv6)
       return "选择自动 DNS 后，请填写要解析到的服务器 IPv4 或 IPv6。";
+    for (const rule of site.routes || []) {
+      if (!rule.pathPrefix.startsWith("/") || /[?#]/.test(rule.pathPrefix))
+        return "路径前缀应以 / 开头，不含参数。";
+      try {
+        const u = new URL(rule.upstream);
+        if (
+          !["http:", "https:"].includes(u.protocol) ||
+          u.username ||
+          u.password ||
+          u.search ||
+          u.hash ||
+          u.pathname !== "/"
+        )
+          throw Error();
+      } catch {
+        return "请填写有效的规则上游地址。";
+      }
+    }
     return "";
   }
   function sitePayload(form) {
@@ -101,6 +127,15 @@
       ipv6: String(form.get("ipv6") || "").trim(),
       enabled: form.has("enabled"),
       streaming: form.has("streaming"),
+      routes: form
+        .getAll("routePrefix")
+        .map((pathPrefix, i) => ({
+          id: form.getAll("routeId")[i] || "",
+          pathPrefix: String(pathPrefix).trim(),
+          upstream: String(form.getAll("routeUpstream")[i] || "").trim(),
+          enabled: form.getAll("routeEnabled")[i] !== "false",
+          stripPrefix: form.getAll("routeStrip")[i] === "true",
+        })),
     };
   }
   function providerPayload(form) {
@@ -122,6 +157,10 @@
     });
     if (!Object.keys(p.credentials).length) delete p.credentials;
     return p;
+  }
+  function migrationTargetSummary(site, mode) {
+    if (mode === "cloudflare") return "当前配置目标：绑定到当前 Worker，由 Cloudflare 自动管理解析；不写入服务器 IP。";
+    return "当前配置目标：A → " + (site.ipv4 || "不配置") + "；AAAA → " + (site.ipv6 || "不配置");
   }
   function restoreResultMatches(result, taskId) {
     return !!result && result.id === taskId && typeof result.state === "string";
@@ -151,5 +190,6 @@
     restoreControls,
     restoreFinished,
     restoreResultMatches,
+    migrationTargetSummary,
   };
 });

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/subtle"
-	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"golang.org/x/crypto/bcrypt"
@@ -93,6 +92,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /api/backup", a.auth(a.backup))
 	mux.HandleFunc("POST /api/backup/inspect", a.auth(a.inspectWebBackup))
 	a.backupRoutes(mux)
+	a.functionalRoutes(mux)
 	assets, _ := fs.Sub(webFiles, "web")
 	files := http.FileServer(http.FS(assets))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -488,53 +488,22 @@ func (a *App) sites(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, out)
 }
 func (a *App) saveSite(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		ID         string   `json:"id"`
-		Name       string   `json:"name"`
-		Domains    []string `json:"domains"`
-		Template   string   `json:"template"`
-		Upstream   string   `json:"upstream"`
-		ProviderID string   `json:"providerId"`
-		IPv4       string   `json:"ipv4"`
-		IPv6       string   `json:"ipv6"`
-		Enabled    bool     `json:"enabled"`
-		Streaming  bool     `json:"streaming"`
-	}
-	if !body(w, r, &input) {
+	var in SiteInput
+	if !body(w, r, &in) {
 		return
 	}
 	if !a.lockOperation(w) {
 		return
 	}
 	defer a.opMu.Unlock()
-	st := a.store.Read()
-	id := r.PathValue("id")
-	old := Site{}
-	if id != "" {
-		var ok bool
-		old, ok = st.Sites[id]
-		if !ok {
-			failure(w, 404, "not_found", "站点不存在")
-			return
-		}
-	} else {
-		id = randomID()
-	}
-	s := Site{ID: id, Name: input.Name, Domains: input.Domains, Template: input.Template, Upstream: input.Upstream, ProviderID: input.ProviderID, IPv4: canonicalIP(input.IPv4), IPv6: canonicalIP(input.IPv6), Enabled: input.Enabled, Streaming: input.Streaming, Status: "draft", TLSStatus: "unchecked", UpdatedAt: now(), Records: old.Records}
-	if e := validateSite(s, a.cfg, st); e != nil {
+	in.ID = r.PathValue("id")
+	site, e := a.saveSiteInput(in)
+	if e != nil {
 		failure(w, 400, "invalid_site", e.Error())
 		return
 	}
-	if len(old.Records) > 0 && (old.ProviderID != s.ProviderID || strings.Join(old.Domains, ",") != strings.Join(s.Domains, ",")) {
-		failure(w, 409, "dns_records_exist", "此站点已管理DNS记录，更换区域或域名请新建站点，旧记录需在云控制台核对处理")
-		return
-	}
-	if e := a.store.Update(func(st *State) error { st.Sites[id] = s; return nil }); e != nil {
-		failure(w, 500, "save_failed", "站点保存失败")
-		return
-	}
-	s.Records = nil
-	respond(w, 200, s)
+	site.Records = nil
+	respond(w, 200, site)
 }
 func (a *App) applySite(w http.ResponseWriter, r *http.Request)  { a.startSiteJob(w, r, false) }
 func (a *App) deleteSite(w http.ResponseWriter, r *http.Request) { a.startSiteJob(w, r, true) }
@@ -549,6 +518,11 @@ func (a *App) startSiteJob(w http.ResponseWriter, r *http.Request, remove bool) 
 		failure(w, 404, "not_found", "站点不存在")
 		return
 	}
+	a.enqueueSiteJob(w, site, remove)
+}
+
+// Caller owns opMu; the background job releases it when complete.
+func (a *App) enqueueSiteJob(w http.ResponseWriter, site Site, remove bool) {
 	job := Job{ID: randomID(), SiteID: site.ID, State: "queued", Stage: "prepare", Message: "等待执行", CreatedAt: now()}
 	if e := a.store.Update(func(st *State) error {
 		st.Jobs = append(st.Jobs, job)
@@ -649,12 +623,21 @@ type Check struct {
 }
 
 func (a *App) checkSite(w http.ResponseWriter, r *http.Request) {
-	s, ok := a.store.Read().Sites[r.PathValue("id")]
+	st := a.store.Read()
+	s, ok := st.Sites[r.PathValue("id")]
+	if live, exists := st.Applied[r.PathValue("id")]; exists {
+		s = live
+		s.Status = "applied"
+		ok = true
+	}
 	if !ok {
 		failure(w, 404, "not_found", "站点不存在")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	respond(w, 200, a.checkSiteResult(r.Context(), s))
+}
+func (a *App) checkSiteResult(parent context.Context, s Site) map[string]any {
+	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
 	defer cancel()
 	dnsCheck := Check{OK: true, Message: "域名DNS解析完成"}
 	for _, d := range s.Domains {
@@ -674,55 +657,50 @@ func (a *App) checkSite(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if !found4 || !found6 {
-				dnsCheck = Check{Message: "公网DNS尚未解析到站点填写的IP，请等待传播"}
+				dnsCheck = Check{Message: "DNS尚未解析到配置的目标IP，请等待传播或核对记录"}
+			}
+		}
+
+	}
+	upstream := probeUpstream(ctx, s.Upstream, s.Template)
+	for _, rule := range s.Routes {
+		if rule.Enabled {
+			if check := probeUpstream(ctx, rule.Upstream, s.Template); !check.OK {
+				upstream = Check{Message: "路径 " + rule.PathPrefix + " 的" + check.Message}
+				break
 			}
 		}
 	}
-	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	path := "/"
-	if s.Template == "yoga" {
-		path = "/up"
-	}
-	req, _ := http.NewRequestWithContext(ctx, "GET", strings.TrimSuffix(s.Upstream, "/")+path, nil)
-	res, e := client.Do(req)
-	up := Check{Message: "上游无法连接，请检查后端监听与防火墙"}
-	if e == nil {
-		_ = res.Body.Close()
-		up = Check{OK: res.StatusCode < 500, Message: fmt.Sprintf("上游HTTP状态 %d", res.StatusCode)}
-	}
-	tlsResult := Check{OK: true, Message: "HTTPS证书主机名、信任链与有效期验证通过"}
-	for _, d := range s.Domains {
-		dialer := &tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: &tls.Config{ServerName: d, MinVersion: tls.VersionTLS12}}
-		conn, e := dialer.DialContext(ctx, "tcp", net.JoinHostPort(d, fmt.Sprint(a.cfg.HTTPSPort)))
-		if e != nil {
-			tlsResult = Check{Message: "HTTPS尚未就绪：请检查DNS、80/443端口和Caddy证书日志"}
-			if a.cfg.InternalTLS {
-				tlsResult.Message = "本地测试CA不会受系统信任，请用隔离测试客户端验证"
-			}
+	certs := a.probeCertificates(ctx, s)
+	tlsCheck := Check{OK: true, Message: "HTTPS证书验证通过"}
+	for _, c := range certs {
+		if c.Status != "ready" && c.Status != "expiring" {
+			tlsCheck = Check{Message: c.Message}
 			break
 		}
-		_ = conn.Close()
-	}
-	warnings := []string{}
-	if s.Template == "yoga" {
-		warnings = append(warnings, "瑜伽模板保留API/租户/上传路由。旧版内层Nginx可能以http覆盖转发协议，外层网关不能替代APP_URL与内层代理适配，请见瑜伽兼容教程。")
 	}
 	if s.Status != "applied" || !s.Enabled {
-		tlsResult = Check{Message: "当前站点尚未应用或已停用，外部证书不代表当前草稿已生效"}
-	}
-	tlsState := "pending"
-	if tlsResult.OK {
-		tlsState = "ready"
+		tlsCheck = Check{Message: "站点尚未应用或已暂停，公网证书不代表草稿已生效"}
 	}
 	_ = a.store.Update(func(st *State) error {
-		if current, ok := st.Sites[s.ID]; ok && current.UpdatedAt == s.UpdatedAt && current.Status == s.Status && current.Enabled == s.Enabled && current.Upstream == s.Upstream && strings.Join(current.Domains, ",") == strings.Join(s.Domains, ",") {
-			current.TLSStatus = tlsState
-			st.Sites[s.ID] = current
+		if live, ok := st.Applied[s.ID]; ok && live.UpdatedAt == s.UpdatedAt {
+			live.Certificates = certs
+			st.Applied[s.ID] = live
+		}
+		cur, ok := st.Sites[s.ID]
+		if ok && cur.UpdatedAt == s.UpdatedAt {
+			cur.Certificates = certs
+			cur.TLSStatus = "pending"
+			if tlsCheck.OK {
+				cur.TLSStatus = "ready"
+			}
+			st.Sites[s.ID] = cur
 		}
 		return nil
 	})
-	respond(w, 200, map[string]any{"dns": dnsCheck, "upstream": up, "tls": tlsResult, "warnings": warnings})
+	return map[string]any{"dns": dnsCheck, "upstream": upstream, "tls": tlsCheck, "certificates": certs, "warnings": []string{}}
 }
+
 func (a *App) diagnostics(w http.ResponseWriter, r *http.Request) {
 	checks := []map[string]string{}
 	add := func(n, s, m string) { checks = append(checks, map[string]string{"name": n, "status": s, "message": m}) }

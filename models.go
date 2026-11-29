@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const Version = "0.2.0"
+const Version = "0.3.0"
 const backupFormat = "https-assistant-gateway-v1"
 
 type Config struct {
@@ -44,22 +44,46 @@ type RecordRef struct {
 	Type       string `json:"type"`
 	Value      string `json:"value"`
 }
+type PathRoute struct {
+	ID          string `json:"id"`
+	PathPrefix  string `json:"pathPrefix"`
+	Upstream    string `json:"upstream"`
+	Enabled     bool   `json:"enabled"`
+	StripPrefix bool   `json:"stripPrefix"`
+}
+type Certificate struct {
+	Active               bool    `json:"active"`
+	Draft                bool    `json:"draft"`
+	ManualRenewSupported bool    `json:"manualRenewSupported"`
+	Reason               string  `json:"reason"`
+	SiteID               string  `json:"siteId"`
+	Domain               string  `json:"domain"`
+	Status               string  `json:"status"`
+	ExpiresAt            *string `json:"expiresAt"`
+	DaysRemaining        *int    `json:"daysRemaining"`
+	CheckedAt            string  `json:"checkedAt"`
+	Issuer               string  `json:"issuer,omitempty"`
+	Message              string  `json:"message"`
+}
 type Site struct {
-	ID         string      `json:"id"`
-	Name       string      `json:"name"`
-	Domains    []string    `json:"domains"`
-	Template   string      `json:"template"`
-	Upstream   string      `json:"upstream"`
-	ProviderID string      `json:"providerId"`
-	IPv4       string      `json:"ipv4"`
-	IPv6       string      `json:"ipv6"`
-	Enabled    bool        `json:"enabled"`
-	Streaming  bool        `json:"streaming"`
-	Status     string      `json:"status"`
-	LastError  string      `json:"lastError"`
-	TLSStatus  string      `json:"tlsStatus"`
-	UpdatedAt  string      `json:"updatedAt"`
-	Records    []RecordRef `json:"records,omitempty"`
+	ID           string        `json:"id"`
+	Routes       []PathRoute   `json:"routes,omitempty"`
+	Certificates []Certificate `json:"certificates,omitempty"`
+	Migration    *DNSMigration `json:"migration,omitempty"`
+	Name         string        `json:"name"`
+	Domains      []string      `json:"domains"`
+	Template     string        `json:"template"`
+	Upstream     string        `json:"upstream"`
+	ProviderID   string        `json:"providerId"`
+	IPv4         string        `json:"ipv4"`
+	IPv6         string        `json:"ipv6"`
+	Enabled      bool          `json:"enabled"`
+	Streaming    bool          `json:"streaming"`
+	Status       string        `json:"status"`
+	LastError    string        `json:"lastError"`
+	TLSStatus    string        `json:"tlsStatus"`
+	UpdatedAt    string        `json:"updatedAt"`
+	Records      []RecordRef   `json:"records,omitempty"`
 }
 type Job struct {
 	ID         string `json:"id"`
@@ -186,8 +210,63 @@ func validateSite(s Site, c Config, st State) error {
 	if s.Template != "generic" && s.Template != "yoga" {
 		return errors.New("未知站点模板")
 	}
-	u, e := url.Parse(s.Upstream)
-	if e != nil || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || strings.ContainsAny(s.Upstream, "\r\n{} ") {
+	if e := validateUpstream(s.Upstream, s, c, st); e != nil {
+		return e
+	}
+	if len(s.Routes) > 32 {
+		return errors.New("每站点最多32条路径规则")
+	}
+	seenRoutes := map[string]bool{}
+	for _, rule := range s.Routes {
+		if rule.PathPrefix != "/" && (!strings.HasPrefix(rule.PathPrefix, "/") || strings.HasSuffix(rule.PathPrefix, "/") || strings.Contains(rule.PathPrefix, "//")) {
+			return errors.New("路径前缀须以/开头且不以/结尾")
+		}
+		if strings.ContainsAny(rule.PathPrefix, "?#%\\*{} \r\n") || strings.Contains(rule.PathPrefix, "/.") {
+			return errors.New("路径前缀不能含通配符、转义或相对路径")
+		}
+		if rule.ID == "" || seenRoutes[rule.ID] {
+			return errors.New("路径规则编号缺失或重复")
+		}
+		seenRoutes[rule.ID] = true
+		if e := validateUpstream(rule.Upstream, s, c, st); e != nil {
+			return e
+		}
+	}
+	if s.ProviderID != "" {
+		p, ok := st.Providers[s.ProviderID]
+		if !ok {
+			return errors.New("DNS连接不存在")
+		}
+		for _, d := range s.Domains {
+			if d != p.Zone && !strings.HasSuffix(d, "."+p.Zone) {
+				return errors.New("域名不在 DNS 连接授权区域内")
+			}
+		}
+		if s.IPv4 == "" && s.IPv6 == "" {
+			return errors.New("自动 DNS 至少需要一个公网 IP")
+		}
+	}
+	if s.IPv4 != "" {
+		ip := net.ParseIP(s.IPv4)
+		if ip == nil || ip.To4() == nil || !publicIP(ip) {
+			return errors.New("IPv4 必须为公网 IPv4 地址")
+		}
+	}
+	if s.IPv6 != "" {
+		ip := net.ParseIP(s.IPv6)
+		if ip == nil || ip.To4() != nil || !publicIP(ip) {
+			return errors.New("IPv6 必须为公网 IPv6 地址")
+		}
+	}
+	return nil
+}
+func publicIP(ip net.IP) bool {
+	return !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsUnspecified() && !ip.IsMulticast() && !ip.IsLinkLocalUnicast() && !ip.IsLinkLocalMulticast()
+}
+
+func validateUpstream(upstream string, s Site, c Config, st State) error {
+	u, e := url.Parse(upstream)
+	if e != nil || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || strings.ContainsAny(upstream, "\r\n{} ") {
 		return errors.New("上游仅支持无路径、无账号的 http(s)://主机:端口")
 	}
 	// Never expose this console or Caddy's control endpoint as an ordinary business site.
@@ -231,34 +310,5 @@ func validateSite(s Site, c Config, st State) error {
 	if upPort == managePort || (adminURL != nil && upPort == adminURL.Port()) {
 		return errors.New("上游不能指向管理端口")
 	}
-	if s.ProviderID != "" {
-		p, ok := st.Providers[s.ProviderID]
-		if !ok {
-			return errors.New("DNS连接不存在")
-		}
-		for _, d := range s.Domains {
-			if d != p.Zone && !strings.HasSuffix(d, "."+p.Zone) {
-				return errors.New("域名不在 DNS 连接授权区域内")
-			}
-		}
-		if s.IPv4 == "" && s.IPv6 == "" {
-			return errors.New("自动 DNS 至少需要一个公网 IP")
-		}
-	}
-	if s.IPv4 != "" {
-		ip := net.ParseIP(s.IPv4)
-		if ip == nil || ip.To4() == nil || !publicIP(ip) {
-			return errors.New("IPv4 必须为公网 IPv4 地址")
-		}
-	}
-	if s.IPv6 != "" {
-		ip := net.ParseIP(s.IPv6)
-		if ip == nil || ip.To4() != nil || !publicIP(ip) {
-			return errors.New("IPv6 必须为公网 IPv6 地址")
-		}
-	}
 	return nil
-}
-func publicIP(ip net.IP) bool {
-	return !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsUnspecified() && !ip.IsMulticast() && !ip.IsLinkLocalUnicast() && !ip.IsLinkLocalMulticast()
 }

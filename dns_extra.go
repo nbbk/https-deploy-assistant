@@ -348,10 +348,16 @@ func (d *DNSClient) extraList(ctx context.Context, p Provider, c map[string]stri
 				if p.Type == "hetzner" {
 					s = ds(dm(value)["value"])
 				}
-				records = append(records, DNSRecord{ID: id, Name: n, Type: t, Content: s})
+				meta := migrationMetadata(p.Type, r)
+				if p.Type == "hetzner" {
+					if comment, ok := dm(value)["comment"]; ok {
+						meta["comment"] = comment
+					}
+				}
+				records = append(records, DNSRecord{ID: id, Name: n, Type: t, Content: s, TTL: metadataTTL(r), Meta: meta})
 			}
 		} else {
-			records = append(records, DNSRecord{ID: id, Name: n, Type: t, Content: val})
+			records = append(records, DNSRecord{ID: id, Name: n, Type: t, Content: val, TTL: metadataTTL(r), Meta: migrationMetadata(p.Type, r)})
 		}
 	}
 	return records, nil

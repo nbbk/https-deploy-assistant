@@ -3,9 +3,9 @@
 set -Eeuo pipefail
 umask 077
 REPO=${HTTPS_ASSISTANT_REPO:-nbbk/https-deploy-assistant}
-VERSION=${HTTPS_ASSISTANT_VERSION:-0.2.0}
+VERSION=${HTTPS_ASSISTANT_VERSION:-0.3.0}
 MODE=menu
-usage() { printf '%s\n' 'Usage: bash bootstrap.sh --repo OWNER/REPO [--version 0.2.0] [install|update|status|uninstall] [-- installer-options]'; }
+usage() { printf '%s\n' 'Usage: bash bootstrap.sh --repo OWNER/REPO [--version 0.3.0] [install|update|status|uninstall] [-- installer-options]'; }
 ARGS=()
 while (($#)); do
  case "$1" in

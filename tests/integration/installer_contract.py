@@ -5,13 +5,11 @@ POSIX ownership/modes are simulated, so this test cannot prove Linux permission 
 """
 import argparse
 import hashlib
-import io
 import json
 import os
 from pathlib import Path
 import secrets
 import subprocess
-import tarfile
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -31,7 +29,7 @@ def write(path, text):
 FAKE_APP = r'''#!/usr/bin/env bash
 set -eu
 case "$1" in
- version) echo 0.1.0;;
+ version) echo 0.3.0;;
  init)
  shift; DATA=; CADDY=; DOMAIN=
  while (($#)); do case "$1" in --data-dir) DATA=$2; shift 2;; --caddy-data) CADDY=$2; shift 2;; --management-domain) DOMAIN=$2; shift 2;; --password-stdin) shift;; *) shift 2;; esac; done
@@ -43,7 +41,13 @@ case "$1" in
 esac
 '''
 
+FAKE_CADDY = '#!/usr/bin/env bash\n[[ $1 == version ]] || exit 1\necho v2.11.9-enhanced-fixture\n'
+
 STUBS = {
+    'flock': r'''#!/usr/bin/env bash
+# Serial isolated test invocation; advisory locking is not a Windows fixture assertion.
+[[ $* == '-n 9' ]] || exit 2
+''',
     'id': r'''#!/usr/bin/env bash
 [[ -e "$FAKE_ROOT/account" ]]
 ''',
@@ -112,7 +116,14 @@ fi
     'curl': r'''#!/usr/bin/env bash
 OUT=; URL=
 while (($#)); do case "$1" in -o) OUT=$2; shift 2;; --max-time|--retry) shift 2;; https:*|http:*) URL=$1; shift;; *) shift;; esac; done
-if [[ $URL == *checksums.txt ]]; then cp "$FAKE_ROOT/checksums.txt" "$OUT"; exit 0; fi
+if [[ $URL == http://localhost/https-assistant/renew || $URL == http://localhost/config/ ]]; then
+ [[ -f "$FAKE_ROOT/caddy-active" ]] || exit 1
+ if [[ $URL == */renew ]]; then
+  ! grep -Eq 'UNREADY_CADDY=1|STOCK_CADDY=1' "$FAKE_ROOT/opt/https-assistant/bin/caddy" || exit 1
+  echo '{"forceRenew":true}'
+ else echo '{}'; fi
+ exit 0
+fi
 if [[ $URL == http://127.0.0.1:9080/api/session ]]; then
  [[ -f "$FAKE_ROOT/backend-active" && ${FAKE_NOT_READY:-0} != 1 ]] || exit 1
  ! grep -q UNREADY_UPDATE=1 "$FAKE_ROOT/opt/https-assistant/bin/https-assistant"
@@ -131,8 +142,13 @@ case "$1" in
  disable)
  rm -f -- "$FAKE_ROOT/backend-active" "$FAKE_ROOT/caddy-active";;
  restart)
- if grep -q BROKEN_UPDATE=1 "$FAKE_ROOT/opt/https-assistant/bin/https-assistant"; then rm -f "$FAKE_ROOT/backend-active"; exit 1; fi
- touch "$FAKE_ROOT/backend-active";;
+ if [[ $* == *https-assistant-caddy.service* ]]; then
+  if grep -q BROKEN_CADDY=1 "$FAKE_ROOT/opt/https-assistant/bin/caddy"; then rm -f "$FAKE_ROOT/caddy-active"; exit 1; fi
+  touch "$FAKE_ROOT/caddy-active"
+ else
+  if grep -q BROKEN_UPDATE=1 "$FAKE_ROOT/opt/https-assistant/bin/https-assistant"; then rm -f "$FAKE_ROOT/backend-active"; exit 1; fi
+  touch "$FAKE_ROOT/backend-active"
+ fi;;
  is-active)
  if [[ $* == *https-assistant-caddy.service* ]]; then test -f "$FAKE_ROOT/caddy-active"; else test -f "$FAKE_ROOT/backend-active"; fi;;
  *) echo "Unsupported fixture service call: $*" >&2; exit 1;;
@@ -179,20 +195,14 @@ def main():
         for source in (ROOT / 'scripts' / 'systemd').iterdir():
             write(bundle / 'scripts' / 'systemd' / source.name, source.read_text(encoding='utf-8'))
         write(bundle / 'https-assistant', FAKE_APP)
+        write(bundle / 'caddy', FAKE_CADDY)
+        write(bundle / 'licenses/Caddy-LICENSE.txt', 'Fixture Apache license\n')
         checksum(bundle)
         write(sandbox / 'etc' / 'os-release', 'ID=ubuntu\nVERSION_ID=24.04\n')
         for child in ('run/systemd/system', 'var/tmp', 'etc/systemd/system', 'bin', 'tmp'):
             (sandbox / child).mkdir(parents=True, exist_ok=True)
         for stub, text in STUBS.items():
             write(sandbox / 'bin' / stub, text)
-        with tarfile.open(sandbox / 'caddy.tar.gz', 'w:gz') as archive:
-            for entry, value in [('caddy', b'#!/bin/sh\nexit 0\n'), ('LICENSE', b'Fixture license\n')]:
-                info = tarfile.TarInfo(entry)
-                info.size = len(value)
-                info.mode = 0o755
-                archive.addfile(info, io.BytesIO(value))
-        digest = hashlib.sha512((sandbox / 'caddy.tar.gz').read_bytes()).hexdigest()
-        write(sandbox / 'checksums.txt', digest + '  caddy_2.11.9_linux_amd64.tar.gz\n')
         write(sandbox / 'password', 'a-valid-test-password\n')
         env = os.environ.copy()
         env['FAKE_ROOT'] = bashpath(sandbox)
@@ -208,14 +218,14 @@ def main():
             if uninstall:
                 command += list(extra)
             else:
-                command += ['--non-interactive', '--password-file', bashpath(sandbox / 'password'), '--caddy-archive', bashpath(sandbox / 'caddy.tar.gz'), *extra]
+                command += ['--non-interactive', '--password-file', bashpath(sandbox / 'password'), *extra]
             completed = subprocess.run(command, cwd=ROOT, env=current, capture_output=True, text=True, encoding='utf-8', timeout=120)
             (sandbox / (label + '-output.txt')).write_text(completed.stdout + completed.stderr, encoding='utf-8')
             return completed
         return sandbox, bundle, execute
 
     def checksum(bundle):
-        write(bundle / 'SHA256SUMS', hashlib.sha256((bundle / 'https-assistant').read_bytes()).hexdigest() + '  https-assistant\n')
+        write(bundle / 'SHA256SUMS', ''.join(hashlib.sha256((bundle / n).read_bytes()).hexdigest() + '  ' + n + '\n' for n in ('https-assistant', 'caddy', 'licenses/Caddy-LICENSE.txt')))
 
     def state_files(box):
         state = box / 'var' / 'lib' / 'https-assistant'
@@ -231,6 +241,14 @@ def main():
         check('backend unit does not bind-mount Caddy runtime directory (static)', '/var/lib/https-assistant' in writable_paths and all('/run/https-assistant' not in path for path in writable_paths))
         check('Caddy unit preserves its runtime directory across restart (static)', 'RuntimeDirectory=https-assistant' in caddy_unit.splitlines() and 'RuntimeDirectoryPreserve=restart' in caddy_unit.splitlines())
         result['sourceSHA256'] = {path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest() for path in ('scripts/install.sh', 'scripts/uninstall.sh', 'scripts/systemd/https-assistant.service', 'scripts/systemd/https-assistant-caddy.service', 'tests/integration/installer_contract.py')}
+        box, bundle, execute = setup('bundle-integrity')
+        write(bundle / 'caddy', FAKE_CADDY + '# tampered\n')
+        output = execute('tampered-caddy')
+        check('Caddy checksum mismatch rejects before persistent changes', output.returncode != 0 and 'Caddy checksum mismatch' in output.stderr and no_install(box))
+        checksum(bundle)
+        (bundle / 'licenses/Caddy-LICENSE.txt').unlink()
+        output = execute('missing-license')
+        check('missing bundled Caddy license rejects before persistent changes', output.returncode != 0 and 'licenses missing' in output.stderr and no_install(box))
         box, bundle, execute = setup('invalid-input')
         write(box / 'password', 'short\n')
         output = execute('invalid-password')
@@ -243,6 +261,7 @@ def main():
         check('password-file permission check rejects group/world access', output.returncode != 0 and 'permissions must be 600' in output.stderr and no_install(box))
         output = execute('corrected-install')
         check('corrected input can retry and finish installation', output.returncode == 0 and (box / 'backend-active').exists() and (box / 'caddy-active').exists())
+        check('fresh install includes bundled gateway and license', (box / 'opt/https-assistant/bin/caddy').read_bytes() == (bundle / 'caddy').read_bytes() and (box / 'opt/https-assistant/licenses/Caddy-LICENSE.txt').read_bytes() == (bundle / 'licenses/Caddy-LICENSE.txt').read_bytes())
         install_log = (box / 'install.log').read_text(encoding='utf-8')
         check('private data and account-owned directory modes are requested', '-d -m 0700 -o https-assistant -g https-assistant' in install_log and '-d -m 0750 -o https-assistant -g https-assistant' in install_log and '0600 ' in (box / 'chmod.log').read_text(encoding='utf-8'))
         binary = box / 'opt' / 'https-assistant' / 'bin' / 'https-assistant'
@@ -254,18 +273,31 @@ def main():
         before = state_files(box)
         caddy_before = (box / 'opt/https-assistant/bin/caddy').read_bytes()
         write(bundle / 'https-assistant', FAKE_APP + '\n# SUCCESSFUL_UPDATE=1\n')
+        write(bundle / 'caddy', FAKE_CADDY + '\n# SUCCESSFUL_CADDY_UPDATE=1\n')
         checksum(bundle)
         output = execute('successful-update', ['--update'])
-        check('successful update replaces only assistant while preserving data and Caddy', output.returncode == 0 and binary.read_bytes() == (bundle / 'https-assistant').read_bytes() and state_files(box) == before and (box / 'opt/https-assistant/bin/caddy').read_bytes() == caddy_before)
+        check('successful update replaces both binaries and preserves data and certificates', output.returncode == 0 and binary.read_bytes() == (bundle / 'https-assistant').read_bytes() and state_files(box) == before and (box / 'opt/https-assistant/bin/caddy').read_bytes() == (bundle / 'caddy').read_bytes() != caddy_before)
+        caddy_before = (box / 'opt/https-assistant/bin/caddy').read_bytes()
         existing = binary.read_bytes()
         write(bundle / 'https-assistant', FAKE_APP + '\n# BROKEN_UPDATE=1\n')
         checksum(bundle)
         output = execute('restart-failed-update', ['--update'])
-        check('failed update restores previous binary and restarts it', output.returncode != 0 and 'Update failed; previous binary restored' in output.stderr and binary.read_bytes() == existing and (box / 'backend-active').exists() and state_files(box) == before)
+        check('failed update restores previous binary and restarts it', output.returncode != 0 and 'Update failed; previous assistant and Caddy binaries restored' in output.stderr and binary.read_bytes() == existing and (box / 'opt/https-assistant/bin/caddy').read_bytes() == caddy_before and (box / 'backend-active').exists() and (box / 'caddy-active').exists() and 'gateway=1 backend=1' in output.stderr and state_files(box) == before)
         write(bundle / 'https-assistant', FAKE_APP + '\n# UNREADY_UPDATE=1\n')
         checksum(bundle)
         output = execute('unready-update', ['--update'])
-        check('active but HTTP-unready update restores previous working binary', output.returncode != 0 and 'failed HTTP readiness; previous binary restored' in output.stderr and binary.read_bytes() == existing and (box / 'backend-active').exists() and state_files(box) == before)
+        check('active but HTTP-unready update restores previous working binary', output.returncode != 0 and 'Update failed; previous assistant and Caddy binaries restored' in output.stderr and binary.read_bytes() == existing and (box / 'opt/https-assistant/bin/caddy').read_bytes() == caddy_before and (box / 'backend-active').exists() and (box / 'caddy-active').exists() and 'gateway=1 backend=1' in output.stderr and state_files(box) == before)
+        for marker in ('BROKEN_CADDY=1', 'UNREADY_CADDY=1'):
+            write(bundle / 'https-assistant', FAKE_APP + '\n# NEXT_APP=1\n')
+            write(bundle / 'caddy', FAKE_CADDY + '\n# ' + marker + '\n')
+            checksum(bundle)
+            output = execute(marker.split('=')[0].lower(), ['--update'])
+            check(marker + ' rolls back both binaries and restores health', output.returncode != 0 and binary.read_bytes() == existing and (box / 'opt/https-assistant/bin/caddy').read_bytes() == caddy_before and 'gateway=1 backend=1' in output.stderr and state_files(box) == before)
+        # Previous releases used stock Caddy: rollback health must use config, not enhanced capability.
+        write(box / 'opt/https-assistant/bin/caddy', FAKE_CADDY + '\n# STOCK_CADDY=1\n')
+        stock_before = (box / 'opt/https-assistant/bin/caddy').read_bytes()
+        output = execute('stock-caddy-rollback', ['--update'])
+        check('failed enhanced upgrade restores healthy stock gateway without requiring renew endpoint', output.returncode != 0 and 'gateway=1 backend=1' in output.stderr and binary.read_bytes() == existing and (box / 'opt/https-assistant/bin/caddy').read_bytes() == stock_before and state_files(box) == before)
         write(box / 'other-project' / 'database', 'unrelated-business-data\n')
         other_before = (box / 'other-project' / 'database').read_bytes()
         output = execute('unconfirmed-uninstall', uninstall=True)

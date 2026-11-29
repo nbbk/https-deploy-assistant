@@ -46,17 +46,53 @@ func reverseHandler(upstream string, streaming bool) map[string]any {
 	}
 	return handler
 }
-func siteRoutes(s Site) []any {
+func yogaGuardRoutes(publicPrefix string) []any {
 	routes := []any{}
-	if s.Template == "yoga" {
+	{
 		blocked := []string{"/backups", "/backups/*", "/storage", "/storage/*", "/uploads/.deleted-studio-assets", "/uploads/.deleted-studio-assets/*"}
 		routes = append(routes, map[string]any{"match": []any{map[string]any{"path": blocked}}, "handle": []any{map[string]any{"handler": "static_response", "status_code": 404}}, "terminal": true})
 		routes = append(routes, map[string]any{"match": []any{map[string]any{"path_regexp": map[string]any{"pattern": `(?i)(^|/)(\.(env|git|svn|ssh)(/|\.|$)|docker-compose[^/]*|compose\.(ya?ml)|composer\.(json|lock)|artisan|deploy(/|$))`}}}, "handle": []any{map[string]any{"handler": "static_response", "status_code": 404}}, "terminal": true})
-		routes = append(routes, map[string]any{"match": []any{map[string]any{"path": []string{"/admin"}}}, "handle": []any{map[string]any{"handler": "static_response", "status_code": 301, "headers": map[string]any{"Location": []string{"/admin/"}}}}, "terminal": true})
-		routes = append(routes, map[string]any{"handle": []any{map[string]any{"handler": "request_body", "max_size": 24 * 1024 * 1024}, reverseHandler(s.Upstream, s.Streaming)}})
-	} else {
-		routes = append(routes, map[string]any{"handle": []any{reverseHandler(s.Upstream, s.Streaming)}})
+		routes = append(routes, map[string]any{"match": []any{map[string]any{"path": []string{"/admin"}}}, "handle": []any{map[string]any{"handler": "static_response", "status_code": 301, "headers": map[string]any{"Location": []string{strings.TrimSuffix(publicPrefix, "/") + "/admin/"}}}}, "terminal": true})
 	}
+	return routes
+}
+func siteRoutes(s Site) []any {
+	routes := []any{}
+	if s.Template == "yoga" {
+		routes = append(routes, yogaGuardRoutes("")...)
+	}
+	rules := append([]PathRoute(nil), s.Routes...)
+	sort.SliceStable(rules, func(i, j int) bool { return len(rules[i].PathPrefix) > len(rules[j].PathPrefix) })
+	for _, rule := range rules {
+		if !rule.Enabled {
+			continue
+		}
+		paths := []string{rule.PathPrefix, rule.PathPrefix + "/*"}
+		if rule.PathPrefix == "/" {
+			paths = []string{"/*"}
+		}
+		handlers := []any{}
+		if s.Template == "yoga" {
+			handlers = append(handlers, map[string]any{"handler": "request_body", "max_size": 24 * 1024 * 1024})
+		}
+		if rule.StripPrefix && rule.PathPrefix != "/" {
+			handlers = append(handlers, map[string]any{"handler": "rewrite", "strip_path_prefix": rule.PathPrefix})
+		}
+		if s.Template == "yoga" && rule.StripPrefix {
+			post := yogaGuardRoutes(rule.PathPrefix)
+			post = append(post, map[string]any{"handle": []any{reverseHandler(rule.Upstream, s.Streaming)}, "terminal": true})
+			handlers = append(handlers, map[string]any{"handler": "subroute", "routes": post})
+		} else {
+			handlers = append(handlers, reverseHandler(rule.Upstream, s.Streaming))
+		}
+		routes = append(routes, map[string]any{"match": []any{map[string]any{"path": paths}}, "handle": handlers, "terminal": true})
+	}
+	handlers := []any{}
+	if s.Template == "yoga" {
+		handlers = append(handlers, map[string]any{"handler": "request_body", "max_size": 24 * 1024 * 1024})
+	}
+	handlers = append(handlers, reverseHandler(s.Upstream, s.Streaming))
+	routes = append(routes, map[string]any{"handle": handlers, "terminal": true})
 	return routes
 }
 func renderConfig(c Config, sites map[string]Site) ([]byte, error) {

@@ -2514,3 +2514,58 @@ legend {
 .panel h2 {
   margin-bottom: 18px;
 }
+
+.wizard-steps {
+  display: flex;
+  gap: 12px;
+  list-style: none;
+  padding: 0;
+  flex-wrap: wrap;
+  color: var(--accent, #247fba);
+  font-weight: 600;
+}
+.wizard-steps li {
+  padding: 8px 12px;
+  border: 1px solid #ffffffb8;
+  border-radius: 24px;
+  background: #ffffff5c;
+}
+.route-editor {
+  margin: 22px 0;
+}
+.route-row {
+  display: grid;
+  grid-template-columns: 1fr 2fr 100px 150px;
+  gap: 12px;
+  padding: 16px;
+  margin: 12px 0;
+  border: 1px solid #fff;
+  border-radius: 18px;
+  background: #ffffff45;
+}
+.route-row .row-actions {
+  grid-column: 1/-1;
+}
+.quick-actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.route-row select {
+  width: 100%;
+  margin-top: 8px;
+}
+@media (max-width: 680px) {
+  .route-row {
+    grid-template-columns: 1fr;
+  }
+  .route-row .row-actions {
+    grid-column: auto;
+  }
+  .wizard-steps {
+    gap: 5px;
+    font-size: 12px;
+  }
+}
+
+@media(max-width:680px){.dialog-footer{flex-wrap:wrap;justify-content:flex-end}.dialog-footer .button{flex:1 1 calc(50% - 8px);min-width:0;white-space:normal}}

@@ -109,6 +109,10 @@ func (a *App) importPortable(b []byte) (State, error) {
 			return s, errors.New("站点编号无效")
 		}
 		v.Records = nil
+		if v.Migration != nil {
+			v.Migration.State = "archived"
+			v.Migration.Token = ""
+		}
 		v.Status = "draft"
 		v.TLSStatus = "unchecked"
 		if e := validateSite(v, a.runtimeConfig(), s); e != nil {

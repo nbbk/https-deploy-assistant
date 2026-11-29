@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '已审查的版本标签，例如 v0.2.0'
+        description: '已审查的版本标签，例如 v0.3.0'
         required: true
-        default: v0.2.0
+        default: v0.3.0
   # 可选自动发布：取消下面两行注释；推送v标签执行相同流程。
   # push:
   #   tags: ['v*']

@@ -6,7 +6,7 @@
 
 需要独占 TCP 80/443、UDP 443，管理端口 9080 仅绑定 127.0.0.1。原宝塔 Nginx、Apache 或另一套 Caddy 如占用这些端口，安装器会退出并列出占用。先安排网关迁移；不要直接停止仍在服务其他项目的反向代理。
 
-安装包包含本工具、网页和教程；首次安装从 Caddy 官方下载固定的 v2.11.9 并核对 SHA512。包自身有 SHA256SUMS。它不是完全离线包；即使使用 `--caddy-archive`，仍会读取官方校验清单。
+v0.3安装包包含本工具、网页、教程与增强Caddy。后者由固定官方v2.11.9源码追加本仓库扩展构建，安装时核对包内SHA256；不再单独下载Caddy。系统工具缺失时仍需联网安装。来源和扩展摘要见包内BUILD-INFO及CADDY-EXTENSION.md。
 
 ## 最简单的交互安装
 
@@ -15,8 +15,8 @@
 ```bash
 sha256sum -c SHA256SUMS --ignore-missing
 # 解压到普通工作目录，不要解压覆盖现有安装目录。
-tar -xzf https-deploy-assistant-0.1.0-linux-amd64.tar.gz
-cd https-deploy-assistant-0.1.0-linux-amd64
+tar -xzf https-deploy-assistant-0.3.0-linux-amd64.tar.gz
+cd https-deploy-assistant-0.3.0-linux-amd64
 sudo bash scripts/install.sh
 ```
 
@@ -73,9 +73,9 @@ sudo bash scripts/install.sh --update
 sudo systemctl status https-assistant.service https-assistant-caddy.service --no-pager
 ```
 
-升级保留数据、站点、凭据和证书；只替换后台二进制并重启后台，不替换 Caddy 或业务程序。启动失败会恢复上一份后台二进制。跨版本数据格式变化必须遵循该版本发布说明；不要盲目把旧二进制放到已升级的数据目录。
+升级保留数据、站点、凭据和证书，同时替换后台与增强Caddy，依次重启并检查私有接口能力和管理HTTP。失败恢复上一份后台与Caddy二进制。网关有短暂重启，应安排维护时间。跨版本数据格式变化按发布说明处理。
 
-Caddy 升级应单独安排：获取官方固定版本、校验后替换 `/opt/https-assistant/bin/caddy`，再重启 `https-assistant-caddy.service` 并检查各域名。先保留旧 Caddy 文件以便回退，不要执行不受控的 `caddy upgrade`。
+Caddy随已审完整安装包更新，不执行不受控的caddy upgrade。原版Caddy仍能代理和自动续期，但不提供手动提前续期；需要时使用完整包更新。
 
 ## 卸载
 

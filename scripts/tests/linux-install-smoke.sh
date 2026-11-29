@@ -17,7 +17,9 @@ cleanup() {
 trap cleanup EXIT
 cp -r "$ROOT/scripts" "$WORK/scripts"
 cp "${1:?path to freshly built binary}" "$WORK/https-assistant"
-(cd "$WORK" && sha256sum https-assistant > SHA256SUMS)
+cp "${2:?path to enhanced Caddy}" "$WORK/caddy"
+cp -r "$(dirname "$2")/licenses" "$WORK/licenses"
+(cd "$WORK" && sha256sum https-assistant caddy > SHA256SUMS)
 openssl rand -hex 32 > "$WORK/password"
 chmod 600 "$WORK/password"
 bash "$WORK/scripts/install.sh" --non-interactive --username ci-admin --password-file "$WORK/password"
@@ -44,6 +46,33 @@ check_login
 bash "$WORK/scripts/install.sh" --update
 check_login
 systemctl is-active --quiet https-assistant.service https-assistant-caddy.service
+# Exercise actual service-start failure and both-binary rollback on this disposable host.
+old_app=$(sha256sum /opt/https-assistant/bin/https-assistant | cut -d' ' -f1)
+old_caddy=$(sha256sum /opt/https-assistant/bin/caddy | cut -d' ' -f1)
+printf '#!/bin/bash\n[[ ${1:-} == version ]] && exit 0\nexit 23\n' > "$WORK/caddy"
+chmod 755 "$WORK/caddy"
+(cd "$WORK" && sha256sum https-assistant caddy > SHA256SUMS)
+if bash "$WORK/scripts/install.sh" --update; then echo 'Expected failed gateway update' >&2; exit 1; fi
+[[ $(sha256sum /opt/https-assistant/bin/https-assistant | cut -d' ' -f1) == "$old_app" ]]
+[[ $(sha256sum /opt/https-assistant/bin/caddy | cut -d' ' -f1) == "$old_caddy" ]]
+check_login
+systemctl is-active --quiet https-assistant.service https-assistant-caddy.service
+# Simulate the old managed stock gateway and a failed enhanced upgrade.
+systemctl stop https-assistant-caddy.service
+install -m 755 "${3:?path to official stock Caddy}" /opt/https-assistant/bin/caddy
+systemctl start https-assistant-caddy.service
+curl --fail --silent --unix-socket /run/https-assistant/caddy-admin.sock http://localhost/config/ >/dev/null
+stock_hash=$(sha256sum /opt/https-assistant/bin/caddy | cut -d' ' -f1)
+if bash "$WORK/scripts/install.sh" --update; then echo 'Expected stock upgrade failure' >&2; exit 1; fi
+[[ $(sha256sum /opt/https-assistant/bin/https-assistant | cut -d' ' -f1) == "$old_app" ]]
+[[ $(sha256sum /opt/https-assistant/bin/caddy | cut -d' ' -f1) == "$stock_hash" ]]
+curl --fail --silent --unix-socket /run/https-assistant/caddy-admin.sock http://localhost/config/ >/dev/null
+check_login
+cp "$2" "$WORK/caddy"
+(cd "$WORK" && sha256sum https-assistant caddy > SHA256SUMS)
+bash "$WORK/scripts/install.sh" --update
+curl --fail --silent --unix-socket /run/https-assistant/caddy-admin.sock http://localhost/https-assistant/renew | grep -q '"forceRenew":true'
+check_login
 bash "$WORK/scripts/uninstall.sh" --confirm
 [[ -f /var/lib/https-assistant/data/config.json && ! -e /opt/https-assistant/bin/https-assistant ]]
 if systemctl is-active --quiet https-assistant.service; then exit 1; fi

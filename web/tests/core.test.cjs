@@ -218,3 +218,35 @@ test("an accepted restore keeps waiting for its own status, not an absent or old
     true,
   );
 });
+
+test("path route payload preserves order, disabled and strip intent", () => {
+  const f = new FormData();
+  f.set("name", "site");
+  f.set("domains", "app.example.com");
+  f.set("upstream", "http://127.0.0.1:8080");
+  for (const r of [
+    ["/api", "http://127.0.0.1:8081", "false", "true"],
+    ["/api/v2", "https://origin.example.com", "true", "false"],
+  ]) {
+    f.append("routeId", "");
+    f.append("routePrefix", r[0]);
+    f.append("routeUpstream", r[1]);
+    f.append("routeEnabled", r[2]);
+    f.append("routeStrip", r[3]);
+  }
+  const p = C.sitePayload(f);
+  assert.equal(p.routes.length, 2);
+  assert.equal(p.routes[0].enabled, false);
+  assert.equal(p.routes[0].stripPrefix, true);
+  assert.equal(p.routes[1].pathPrefix, "/api/v2");
+  assert.equal(C.validateSite(p), "");
+  p.routes[0].pathPrefix = "api";
+  assert.match(C.validateSite(p), /路径前缀/);
+});
+
+test("migration preview states target values without inventing a Cloudflare IP", () => {
+  const site={ipv4:'203.0.113.8',ipv6:'2001:db8::8',domains:['app.example.com'],providerId:'test',updatedAt:'1'};
+  assert.match(C.migrationTargetSummary(site,'selfhost'),/A → 203.0.113.8；AAAA → 2001:db8::8/);
+  assert.match(C.migrationTargetSummary(site,'cloudflare'),/当前 Worker/);
+  assert.doesNotMatch(C.migrationTargetSummary(site,'cloudflare'),/203\.0\.113/);
+});

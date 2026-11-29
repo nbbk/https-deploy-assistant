@@ -7,6 +7,7 @@
 | 自有服务器一键安装/更新 | [一键入口](one-click.md)、[包安装和首次登录](installation.md) |
 | Cloudflare免费部署/GitHub自动更新 | [Cloudflare部署](cloudflare-deployment.md) |
 | DNS密钥怎么取、表单怎么填 | [10家服务商教程](providers.md)、[DNS与证书](dns-and-https.md) |
+| 创建站点、迁入域名、证书、路径分流和维护 | [站点配置与日常维护](site-management.md) |
 | 本地/七牛/R2/S3备份位置 | [存储配置](backup-storage.md) |
 | 网页备份、恢复、搬家 | [备份迁移](backup-migration.md) |
 | 日志、服务重启、命令行恢复兜底 | [运营维护](operations.md) |

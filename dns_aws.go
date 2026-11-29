@@ -14,12 +14,15 @@ import (
 )
 
 type awsRR struct {
-	Name          string    `xml:"Name"`
-	Type          string    `xml:"Type"`
-	TTL           int       `xml:"TTL"`
-	Values        []string  `xml:"ResourceRecords>ResourceRecord>Value"`
-	Alias         *struct{} `xml:"AliasTarget"`
-	SetIdentifier string    `xml:"SetIdentifier,omitempty"`
+	Name            string    `xml:"Name"`
+	Type            string    `xml:"Type"`
+	TTL             int       `xml:"TTL"`
+	Values          []string  `xml:"ResourceRecords>ResourceRecord>Value"`
+	Alias           *struct{} `xml:"AliasTarget"`
+	SetIdentifier   string    `xml:"SetIdentifier,omitempty"`
+	HealthCheckID   string    `xml:"HealthCheckId,omitempty"`
+	TrafficPolicyID string    `xml:"TrafficPolicyInstanceId,omitempty"`
+	MultiValue      bool      `xml:"MultiValueAnswer,omitempty"`
 }
 
 func (d *DNSClient) awsCall(ctx context.Context, c map[string]string, method, path string, body []byte, out any) error {
@@ -96,7 +99,7 @@ func (d *DNSClient) awsRead(ctx context.Context, p Provider, c map[string]string
 	out := []awsRR{}
 	for _, x := range r.Records {
 		if strings.TrimSuffix(x.Name, ".") == name {
-			if x.Alias != nil || x.SetIdentifier != "" {
+			if x.Alias != nil || x.SetIdentifier != "" || x.HealthCheckID != "" || x.TrafficPolicyID != "" || x.MultiValue {
 				return nil, errors.New("Route53别名或路由策略记录需手工处理")
 			}
 			out = append(out, x)
@@ -112,7 +115,7 @@ func (d *DNSClient) awsList(ctx context.Context, p Provider, c map[string]string
 	out := []DNSRecord{}
 	for _, r := range rs {
 		for _, v := range r.Values {
-			out = append(out, DNSRecord{ID: r.Type + "|" + name, Name: name, Type: r.Type, Content: v})
+			out = append(out, DNSRecord{ID: r.Type + "|" + name, Name: name, Type: r.Type, Content: v, TTL: r.TTL})
 		}
 	}
 	return out, nil

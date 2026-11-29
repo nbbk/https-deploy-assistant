@@ -121,7 +121,7 @@ async function click(selector) {
 }
 async function submit(selector) {
   await evaluate(
-    "document.querySelector(" + JSON.stringify(selector) + ").requestSubmit()",
+    `(()=>{const f=document.querySelector(${JSON.stringify(selector)}); const draft=f.dataset.form==='site'?f.querySelector('[name=intent][value=draft]'):null; draft?f.requestSubmit(draft):f.requestSubmit();})()`,
   );
 }
 async function text() {
@@ -415,7 +415,7 @@ async function request(api, method = "GET", body) {
     await click('[data-action="check-site"][data-id="' + site.id + '"]');
     if (isCF) {
       await until(
-        async () => (await text()).includes("站点未应用"),
+        async () => (await text()).includes("站点未启用应用"),
         "unapplied CF site check explains prerequisite",
       );
       pass(
@@ -430,6 +430,77 @@ async function request(api, method = "GET", body) {
       await shot("04-site-check");
       await click('#editor [data-action="close-dialog"]');
     }
+
+    await go("sites");
+    await click('[data-action="edit-site"][data-id="' + site.id + '"]');
+    await click('[data-action="add-route"]');
+    await fill('[name="routePrefix"]', "/api");
+    await fill(
+      '[name="routeUpstream"]',
+      isCF ? "https://origin.example.net" : "http://127.0.0.1:19091",
+    );
+    await fill('[name="routeStrip"]', "true");
+    await submit('[data-form="site"]');
+    await until(
+      () => evaluate('!document.getElementById("editor").open'),
+      "path rule draft saved",
+    );
+    let routed = (await request("/sites")).body.data.find(
+      (x) => x.id === site.id,
+    );
+    assert.equal(routed.routes[0].pathPrefix, "/api");
+    assert.equal(routed.routes[0].stripPrefix, true);
+    pass("path routing form persists segment prefix and explicit stripping");
+    if (!isCF) {
+      await click('[data-action="edit-site"][data-id="' + site.id + '"]');
+      await click('[data-action="preview-site"]');
+      await until(() => exists("#site-preview .notice"), "connection preview");
+      await click('[data-form="site"] button.primary[type="submit"]');
+      await until(
+        () => evaluate('!document.getElementById("editor").open'),
+        "wizard save and apply",
+      );
+      pass("onboarding connection preview and save-and-apply use real backend");
+    }
+    await click('[data-action="quick-site"][data-id="' + site.id + '"]');
+    await click('[data-action="copy-site"]');
+    await fill('[data-form="copy-site"] [name="domains"]', "ui-copy.invalid");
+    await submit('[data-form="copy-site"]');
+    await until(
+      () => evaluate('!document.getElementById("editor").open'),
+      "copy draft",
+    );
+    const copied = (await request("/sites")).body.data.find((x) =>
+      x.domains.includes("ui-copy.invalid"),
+    );
+    assert.ok(copied);
+    assert.equal(copied.status, "draft");
+    assert.notEqual(copied.id, site.id);
+    pass("quick copy requires new domain and creates an independent draft");
+    await click('[data-action="batch-check"]');
+    await click(
+      '[data-form="batch-check"] [name="ids"][value="' + site.id + '"]',
+    );
+    await submit('[data-form="batch-check"]');
+    await until(
+      () =>
+        evaluate(
+          'document.getElementById("dialog-title").textContent==="批量检查结果"',
+        ),
+      "batch result",
+    );
+    assert.match(await text(), /UI 自动测试网站/);
+    pass("batch check displays per-site real results");
+    await click('#editor [data-action="close-dialog"]');
+    await go("certificates");
+    await until(
+      () => evaluate('document.querySelector("h1").textContent==="证书管理"'),
+      "certificate management",
+    );
+    assert.match(await text(), /有效期|尚无证书/);
+    await shot("04a-certificates");
+    pass("certificate page handles actual or unavailable platform expiration");
+    await request("/sites/" + encodeURIComponent(copied.id), "DELETE", {});
     await go("backup");
     await click('[data-action="new-storage"]');
     await fill('[name="name"]', "UI本机备份");
@@ -444,7 +515,15 @@ async function request(api, method = "GET", body) {
     assert.ok(target);
     await click('[data-action="test-storage"][data-id="' + target.id + '"]');
     await click('[data-action="list-backups"][data-id="' + target.id + '"]');
-    await until(() => exists('#backup-files[data-target-id="' + target.id + '"][aria-busy="false"]'), "backup listing finished before editing plan");
+    await until(
+      () =>
+        exists(
+          '#backup-files[data-target-id="' +
+            target.id +
+            '"][aria-busy="false"]',
+        ),
+      "backup listing finished before editing plan",
+    );
     await fill('[data-form="backup-plan"] [name="time"]', "05:30");
     await fill('[data-form="backup-plan"] [name="frequency"]', "weekly");
     await submit('[data-form="backup-plan"]');
@@ -555,7 +634,10 @@ async function request(api, method = "GET", body) {
     assert.ok(!r.body.data.some((x) => x.id === p.id));
     pass("confirmed deletes remove only test records");
     await go("settings");
-    await until(() => exists('[data-action="clear-jobs"]'), "logging card loaded");
+    await until(
+      () => exists('[data-action="clear-jobs"]'),
+      "logging card loaded",
+    );
     assert.match(await text(), /日志与空间/);
     r = await request("/logging");
     assert.equal(r.status, 200);
@@ -563,10 +645,17 @@ async function request(api, method = "GET", body) {
     assert.equal(r.body.data.taskLimit, isCF ? 50 : 100);
     if (!isCF) assert.equal(r.body.data.verified, false);
     await click('[data-action="clear-jobs"]');
-    await until(async () => (await text()).includes("已清理完成的任务记录"), "finished jobs cleared");
+    await until(
+      async () => (await text()).includes("已清理完成的任务记录"),
+      "finished jobs cleared",
+    );
     r = await request("/jobs");
-    assert.ok(r.body.data.every((job) => ["running", "queued"].includes(job.state)));
-    pass("logging card reflects runtime and clears only completed task records");
+    assert.ok(
+      r.body.data.every((job) => ["running", "queued"].includes(job.state)),
+    );
+    pass(
+      "logging card reflects runtime and clears only completed task records",
+    );
     await click('[data-action="change-password"]');
     await fill('[name="currentPassword"]', password);
     await fill('[name="newPassword"]', password + "X");
@@ -615,11 +704,34 @@ async function request(api, method = "GET", body) {
     assert.ok(restoredSites.some((x) => x.name === "UI 自动测试网站"));
     pass("web confirm restores backup and permits fresh administrator login");
     await shot("10-restored-web-summary");
+
+    await go("backup");
+    await click('[data-action="recovery-before"]');
+    await until(
+      () => exists('[data-action="download-before"]'),
+      "recovery-before copy is downloadable",
+    );
+    await click('[data-action="inspect-before"]');
+    await until(
+      () => exists('[data-action="confirm-restore"]'),
+      "recovery-before summary",
+    );
+    pass(
+      "recovery-before copy can be inspected through the normal rollback flow",
+    );
     await click('[data-action="logout"]');
     await until(() => exists('[data-form="login"]'), "logout");
     pass("logout returns to login");
   } catch (err) {
     failures.push(err.stack);
+    try {
+      console.error(
+        "UI diagnostic",
+        await evaluate(
+          `JSON.stringify({invalid:[...document.querySelectorAll("#editor :invalid")].map(x=>({name:x.name,message:x.validationMessage})),error:document.querySelector("#editor .form-error")?.textContent})`,
+        ),
+      );
+    } catch {}
     console.error(err.stack);
     try {
       if (ws?.readyState === 1) await shot("failure");

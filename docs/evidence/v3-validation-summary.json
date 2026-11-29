@@ -1,0 +1,63 @@
+{
+  "recordedAtUTC": "2026-11-29T18:59:21.571717+00:00",
+  "status": "local validation passed; independent release review and CI pending",
+  "checks": {
+    "goGateway": 49,
+    "goBrowser": 28,
+    "cfBrowser": 26,
+    "cfRuntime": 24,
+    "cfUnit": 74,
+    "installerContract": 24,
+    "installerStaticIncluded": 2,
+    "goVet": true,
+    "goBuild": true,
+    "cfTypecheck": true,
+    "cfDryBuild": true,
+    "cfFinalPaginationDirected": 22,
+    "uiUnit": 20
+  },
+  "limitations": [
+    "Installer fixture mocks Linux OS/systemd/flock/permission operations; native Linux remains CI gate",
+    "CF certificate/DNS provider endpoints use protocol tests, no real public account/binding",
+    "Go/CF browser evidence precedes final backend-only redirect/pagination fixes; targeted regressions cover final deltas",
+    "First Go unit run hit Windows UDP port permission failure, owner corrected TCP+UDP fixture allocation and reran full Go test successfully",
+    "Final UI app/core/unit-only revision passed 20 unit tests and JavaScript syntax checks; browser suite was not rerun at these final UI hashes, and existing browser results retain their earlier-run scope"
+  ],
+  "sourceSHA256": {
+    "app.go": "e113cd6d6cb2afbc0a53668ff0b55e0a5c83a4478ccf5551b2b1204a4f7d0947",
+    "caddy.go": "c1c404dc46eef783b0bd5436a2c4e2247e4951728e34fe540a42eb0c36cab3b5",
+    "models.go": "8d9f40291626e887fc158d478315d460afc6015f9c8eb8010a3051f3b58047f9",
+    "functional.go": "9fe40c62a9338fac3d5d8a9f8265c74dfe4ccee100fc2e33f7cfcb9b345b9bc0",
+    "functional_test.go": "eca74f9057d969049ceacbad92b80958b75a5dccf0326a1f980a6f9e42dd31e4",
+    "web/app.js": "8a2d4bbdd58e9fbb3059fdb442fc13e20e194865ad0fe8deb9e45153d2213634",
+    "web/core.js": "6f03f9a03a6761411fee61baaae662e915dc0f7d40f89194a1139eee098cc15e",
+    "web/styles.css": "a53dbab3ed208ad55edd4f0e025f8cef1f9b57c44d8e03a1f4d714388bd124a3",
+    "scripts/install.sh": "2b36b9e8f4cc9a31dd4b2ac5e8a3314d7a28af016ca78fbe09c45183116a31f3",
+    "tests/integration/installer_contract.py": "d411baa370c31fc020efd3098674e93d79d98ccb3c439f190ca86804ea88d1cb",
+    "tests/integration/v3_gateway.py": "625f589f5e2a4211591f35262acd4ab8d494b510c950fc5f9a79a01a9cb79027",
+    "caddy-extension/https_assistant_renew.go.txt": "048c50e4184daa80b418b8f2e2e1b0fe763c2db75b93bca31e5a60b12c5f73a7",
+    "cloudflare/src/backup_schedule.ts": "b058d3117332883205ddc2230fc722e0a41afbc091239d39748b7c9eb06072ca",
+    "cloudflare/src/certificates.ts": "18c5d56fb3671bb887b5d78c3e585ba76ae6c892b36f1f90d295bc85aef90ec7",
+    "cloudflare/src/dns.ts": "93d3674389fbacd3898e6e7e27702a735ffc0929f2c08cba8e96515f1fa80ee8",
+    "cloudflare/src/features.ts": "ad39eb513911a068d6c1b034db7a588609f277d66f693518ae8fde1be516e442",
+    "cloudflare/src/gateway.ts": "53a2bba073d1442669e28371baf449e600dfd1bfa97f79786a1f89fd14caf9fd",
+    "cloudflare/src/index.ts": "4806380a9d7c15697c407c1a37a3f4dd29e7445541364fddcb33d148fa926de1",
+    "cloudflare/src/migration.ts": "e0b92e390a5211d2967c1d265ecf4b394fc88bc082de73315f11b4754e88b7bf",
+    "cloudflare/src/portable.ts": "2898240ca15896b1e506f5689a95461daa912d488410106aea380dd43d142b8e",
+    "cloudflare/src/routing.ts": "e234699ae6f199a0692f24aaed0f079ff9a483094e6870e21d4492046aecb14d",
+    "cloudflare/src/storage.ts": "6830ede78dee1392b447129b32c0345e20a4fcb67564ca83b96ba3bf79400311",
+    "cloudflare/src/store.ts": "c09fd61d58ba94f5a825914b8bbc8e0b4e807c2a5796606b7322c90addcb9d1a",
+    "web/tests/core.test.cjs": "f2f87468565f38b8a329d57a714fdb745ada84a4e8ebdbeaefb2256a79277768"
+  },
+  "version": "0.3.0",
+  "linuxNativeCI": "pending v0.3 GitHub-hosted execution; v0.2 success is historical only",
+  "finalUIRevisionSHA256": {
+    "web/app.js": "8a2d4bbdd58e9fbb3059fdb442fc13e20e194865ad0fe8deb9e45153d2213634",
+    "web/core.js": "6f03f9a03a6761411fee61baaae662e915dc0f7d40f89194a1139eee098cc15e",
+    "web/tests/core.test.cjs": "f2f87468565f38b8a329d57a714fdb745ada84a4e8ebdbeaefb2256a79277768"
+  },
+  "browserRunUIRevisionSHA256": {
+    "web/app.js": "6f900772da0e969b854572b540f4c1a418eec0a5c6b2b4be6cf6d749de9bc708",
+    "web/core.js": "fc2caaa436f0653c7c38cbbf71c041124fb2a34c4e91abc82bee666b6507577d"
+  }
+}

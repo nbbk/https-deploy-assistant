@@ -1,0 +1,58 @@
+// Copyright 2026 HTTPS Deploy Assistant contributors.
+// SPDX-License-Identifier: Apache-2.0
+// This optional extension is compiled into pinned upstream Caddy v2.11.9,
+// modules/caddytls. It intentionally uses that version's private TLS internals.
+package caddytls
+
+import (
+ "context"
+ "encoding/json"
+ "errors"
+ "fmt"
+ "net/http"
+ "strings"
+ "sync"
+ "time"
+
+ "github.com/caddyserver/caddy/v2"
+)
+
+func init(){caddy.RegisterModule(assistantRenewAPI{})}
+type assistantRenewAPI struct{}
+var assistantRenewDomains sync.Map
+func(assistantRenewAPI)CaddyModule()caddy.ModuleInfo{return caddy.ModuleInfo{ID:"admin.api.https_assistant_renew",New:func()caddy.Module{return new(assistantRenewAPI)}}}
+func(*assistantRenewAPI)Routes()[]caddy.AdminRoute{return []caddy.AdminRoute{{Pattern:"/https-assistant/renew",Handler:caddy.AdminHandlerFunc(assistantRenew)}}}
+func renewAPIError(code int,message string)error{return caddy.APIError{HTTPStatus:code,Err:errors.New(message)}}
+func assistantRenew(w http.ResponseWriter,r *http.Request)error{
+ if r.Method==http.MethodGet {w.Header().Set("Content-Type","application/json");return json.NewEncoder(w).Encode(map[string]any{"version":1,"caddy":"2.11.9","forceRenew":true})}
+ if r.Method!=http.MethodPost{return renewAPIError(405,"method not allowed")}
+ var in struct{Domain string `json:"domain"`};decoder:=json.NewDecoder(http.MaxBytesReader(w,r.Body,4096));decoder.DisallowUnknownFields();if decoder.Decode(&in)!=nil||in.Domain==""||strings.ContainsAny(in.Domain,"* /\\\t\r\n"){return renewAPIError(400,"invalid domain")}
+ if _,busy:=assistantRenewDomains.LoadOrStore(in.Domain,true);busy{return renewAPIError(409,"renewal already running for this domain")};defer assistantRenewDomains.Delete(in.Domain)
+ app,e:=caddy.ActiveContext().AppIfConfigured("tls");if e!=nil||app==nil{return renewAPIError(409,"TLS is not running")};t:=app.(*TLS)
+ if _,ok:=t.managing[in.Domain];!ok{return renewAPIError(409,"domain is not an actively managed certificate")}
+ certCacheMu.RLock();cache:=certCache;certCacheMu.RUnlock();if cache==nil{return renewAPIError(409,"certificate cache unavailable")}
+ previous:=cache.AllMatchingCertificates(in.Domain);oldHashes:=[]string{};oldSerials:=map[string]bool{}
+ for _,cert:=range previous{
+  if len(cert.Names)!=1||cert.Names[0]!=in.Domain||cert.Leaf==nil{return renewAPIError(409,"manual renewal requires an exact single-domain certificate")}
+  if _,manual:=t.loaded[cert.Hash()];manual{return renewAPIError(409,"manual certificate is not renewable here")}
+  oldHashes=append(oldHashes,cert.Hash());oldSerials[cert.Leaf.SerialNumber.String()]=true
+ }
+ if len(oldHashes)==0{return renewAPIError(409,"no current certificate; use ordinary apply/retry first")}
+ ctx,cancel:=context.WithTimeout(r.Context(),3*time.Minute);defer cancel()
+ stop:=context.AfterFunc(t.ctx.Context,cancel);defer stop()
+ magic:=t.getConfigForName(in.Domain)
+ if e=magic.RenewCertSync(ctx,in.Domain,true);e!=nil{return renewAPIError(502,"certificate renewal failed; previous cached certificate remains active")}
+ if ctx.Err()!=nil{return renewAPIError(409,"gateway configuration changed during renewal; check the new certificate after configuration settles")}
+ current,e:=caddy.ActiveContext().AppIfConfigured("tls");if e!=nil||current!=t{return renewAPIError(409,"gateway changed during renewal; no cache entries were removed")}
+ fresh,e:=magic.CacheManagedCertificate(ctx,in.Domain);if e!=nil{return renewAPIError(502,"new certificate stored but cache reload failed; previous certificate remains active")}
+ isOld:=false;for _,hash:=range oldHashes{if fresh.Hash()==hash{isOld=true}}
+ valid:=fresh.Leaf!=nil&&len(fresh.Names)==1&&fresh.Names[0]==in.Domain&&fresh.Leaf.VerifyHostname(in.Domain)==nil&&time.Now().Before(fresh.Leaf.NotAfter)&&time.Now().After(fresh.Leaf.NotBefore)&&!isOld&&!oldSerials[fresh.Leaf.SerialNumber.String()]
+ if !valid{if !isOld{cache.Remove([]string{fresh.Hash()})};return renewAPIError(502,"new certificate validation failed; previous certificate retained")}
+ current,e=caddy.ActiveContext().AppIfConfigured("tls");if e!=nil||current!=t||ctx.Err()!=nil{return renewAPIError(409,"gateway changed; new certificate cached and old entries retained")}
+ // Add a validated managed certificate first, then retire only captured old hashes.
+ // Auto-renew policy, issuer, account, storage, and scheduling remain untouched.
+ cache.Remove(oldHashes)
+ w.Header().Set("Content-Type","application/json")
+ return json.NewEncoder(w).Encode(map[string]any{"ok":true,"domain":in.Domain,"serial":fresh.Leaf.SerialNumber.String(),"expiresAt":fresh.Leaf.NotAfter.UTC().Format(time.RFC3339),"message":fmt.Sprintf("renewed and loaded %s",in.Domain)})
+}
+var _ caddy.AdminRouter=(*assistantRenewAPI)(nil)

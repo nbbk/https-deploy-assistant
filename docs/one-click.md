@@ -11,7 +11,7 @@ Ubuntu 22.04/24.04 或 Debian 12，amd64/arm64，systemd，root/sudo。80/443 �
 仓库发布后，在 GitHub 首页复制实际安装命令。命令中的 `nbbk/https-deploy-assistant` 必须替换为本项目公开仓库路径：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nbbk/https-deploy-assistant/v0.2.0/scripts/bootstrap.sh -o /tmp/https-assistant-install.sh && sudo bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant --version 0.2.0
+curl -fsSL https://raw.githubusercontent.com/nbbk/https-deploy-assistant/v0.3.0/scripts/bootstrap.sh -o /tmp/https-assistant-install.sh && sudo bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant --version 0.3.0
 ```
 
 菜单选择安装、更新、查看状态或卸载。脚本识别CPU，下载指定版本安装包、核对发布的SHA256，再运行包内安装器。校验能发现下载损坏，信任来源仍是仓库与发布者；SHA清单不是独立签名。
@@ -21,10 +21,10 @@ curl -fsSL https://raw.githubusercontent.com/nbbk/https-deploy-assistant/v0.2.0/
 指定动作可直接运行：
 
 ```bash
-sudo bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant --version 0.2.0 install
-sudo bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant --version 0.2.0 update
+sudo bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant --version 0.3.0 install
+sudo bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant --version 0.3.0 update
 sudo bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant status
-sudo bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant --version 0.2.0 uninstall
+sudo bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant --version 0.3.0 uninstall
 ```
 
 卸载需要终端确认，只移除网关服务与程序，保留配置、证书和业务数据。更新先下载校验，后台未就绪会回退旧程序。高级参数放在 `--` 后，例如 `install -- --email admin@example.com`。下载包手工安装仍保留，见[原生安装教程](installation.md)。

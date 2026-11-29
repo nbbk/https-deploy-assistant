@@ -77,3 +77,9 @@ node -e "const c=require('node:crypto'); for(const k of ['ADMIN_KEY','APP_KEY'])
 [官方部署按钮文档](https://developers.cloudflare.com/workers/platform/deploy-buttons/#worker-environment-variables-and-secrets)规定文本变量从Wrangler的vars读取，Secrets从安全示例文件读取。package.json的cloudflare.bindings只补充说明，没有官方保证它能单独声明未在Wrangler中的文本输入。
 
 因此本项目没有把MANAGEMENT_HOST/CF_ACCOUNT_ID写成空vars，避免以后Git更新覆盖你已配置的值。首次必须在上述同一个控制台页面补齐这两项；未配置时后台会提示配置缺失，不能把这时的503当作安装已可登录。配置完成后无需每次更新再填。此方案自动完成构建和D1准备，但不宣称完全零配置。
+
+## 证书详情的可选权限
+
+v0.3的证书页面可读取Cloudflare证书包详情。需要显示平台提供的到期信息时，为运行时 `CF_API_TOKEN` 增加 Zone → SSL and Certificates → Read，范围仅限所管理区域；无需为此增加写权限或购买证书产品。[官方证书包读取接口及权限](https://developers.cloudflare.com/api/typescript/resources/ssl/subresources/certificate_packs/methods/list/)。
+
+没有该权限、平台未返回可匹配证书或期限缺失时，页面保留平台托管/未知状态。基础Worker绑定管理不要求为证书详情额外授权，未知期限不等于证书已过期。

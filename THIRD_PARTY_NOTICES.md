@@ -1,6 +1,6 @@
 # Third-party notices
 
-This file preserves license notices for dependencies linked into HTTPS Deploy Assistant 0.1.0. Caddy is downloaded separately by the installer under its own license.
+This file preserves dependency notices for HTTPS Deploy Assistant. From v0.3.0, release bundles also include Caddy v2.11.9 built from pinned official source with the repository renewal extension. Caddy remains Apache-2.0 licensed. The bundle licenses directory preserves upstream Caddy LICENSE and license/notice files from the linked dependency modules and Go runtime. BUILD-INFO.json records source and extension checksums; see CADDY-EXTENSION.md for the exact source pin and modification. Existing dependency notices below remain applicable.
 
 ## Go standard library and runtime
 
