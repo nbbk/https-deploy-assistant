@@ -15,6 +15,17 @@ cleanup() {
  userdel https-assistant >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
+diagnose_failure() {
+ local status=$?
+ trap - ERR
+ printf 'Linux smoke failed at line %s (exit %s). Owned service diagnostics follow.\n' "$1" "$status" >&2
+ systemctl show https-assistant-caddy.service https-assistant.service --property=Id,ActiveState,SubState,Result,NRestarts,StartLimitIntervalUSec,StartLimitBurst,ExecMainCode,ExecMainStatus >&2 || true
+ journalctl --namespace=https-assistant -u https-assistant-caddy.service -u https-assistant.service --since '-3 min' --no-pager -n 100 >&2 || true
+ # Manager start-limit messages live in the default journal, outside the service namespace.
+ journalctl -u https-assistant-caddy.service -u https-assistant.service --since '-3 min' --no-pager -n 40 >&2 || true
+ exit "$status"
+}
+trap 'diagnose_failure "$LINENO"' ERR
 cp -r "$ROOT/scripts" "$WORK/scripts"
 cp "${1:?path to freshly built binary}" "$WORK/https-assistant"
 cp "${2:?path to enhanced Caddy}" "$WORK/caddy"
