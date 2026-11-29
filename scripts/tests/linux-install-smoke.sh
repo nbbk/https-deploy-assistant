@@ -69,6 +69,9 @@ if bash "$WORK/scripts/install.sh" --update; then echo 'Expected failed gateway 
 check_login
 systemctl is-active --quiet https-assistant.service https-assistant-caddy.service
 # Simulate the old managed stock gateway and a failed enhanced upgrade.
+# Prior scenarios have already used the hosted runner's start burst; give this
+# independent scenario a fresh budget without changing service rate limits.
+systemctl reset-failed https-assistant-caddy.service https-assistant.service
 systemctl stop https-assistant-caddy.service
 install -m 755 "${3:?path to official stock Caddy}" /opt/https-assistant/bin/caddy
 systemctl start https-assistant-caddy.service
