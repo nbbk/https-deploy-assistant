@@ -1,0 +1,33 @@
+{
+  "status": "passed",
+  "checks": [
+    "random owned-zone name was unoccupied before test",
+    "live-test app login",
+    "real Cloudflare credential saved through product API",
+    "real Cloudflare zone read verified",
+    "live DNS site saved",
+    "site edit accepted",
+    "DNS apply task queued",
+    "actual A and AAAA records created with canonical IPv6",
+    "site edit accepted",
+    "DNS apply task queued",
+    "owned A and AAAA records updated through product",
+    "site edit accepted",
+    "DNS apply task queued",
+    "clearing IPv6 deletes only owned AAAA record",
+    "site removal queued",
+    "site delete intentionally preserves DNS record",
+    "all created test DNS records deleted and absence verified",
+    "Windows system ROOT trust unchanged",
+    "all owned subprocesses stopped",
+    "temporary credential source removed"
+  ],
+  "error": null,
+  "provider": "cloudflare",
+  "realDNSAPI": true,
+  "publicCAIssued": false,
+  "zoneRedacted": true,
+  "testRecordsRemoved": true,
+  "credentialFileRemoved": true,
+  "verifiedDate": "2026-11-29"
+}

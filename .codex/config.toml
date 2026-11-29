@@ -1,0 +1,6 @@
+# Role-specific model and effort pins live in .codex/agents/*.toml.
+[agents]
+enabled = true
+max_concurrent_threads_per_session = 4
+default_subagent_model = "gpt-6.1-sol"
+default_subagent_reasoning_effort = "medium"

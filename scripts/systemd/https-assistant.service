@@ -1,0 +1,33 @@
+[Unit]
+Description=HTTPS Deploy Assistant management
+After=network-online.target https-assistant-caddy.service
+Wants=network-online.target https-assistant-caddy.service
+
+[Service]
+Type=simple
+User=https-assistant
+Group=https-assistant
+ExecStart=/opt/https-assistant/bin/https-assistant serve --data-dir /var/lib/https-assistant/data
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/https-assistant /var/log/https-assistant
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+LockPersonality=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=100
+LogNamespace=https-assistant
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

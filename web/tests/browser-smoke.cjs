@@ -1,0 +1,572 @@
+/* Real browser/API smoke test. Run only against an isolated instance.
+   HTTPS_TEST_URL, HTTPS_TEST_USERNAME and HTTPS_TEST_PASSWORD are required.
+   Artifacts and the fresh Chrome profile are kept under HTTPS_TEST_EVIDENCE on E:.
+   No npm dependency or user browser profile is used. */
+const http = require("node:http");
+const fs = require("node:fs"),
+  path = require("node:path"),
+  os = require("node:os"),
+  { spawn } = require("node:child_process"),
+  assert = require("node:assert/strict");
+const base = process.env.HTTPS_TEST_URL,
+  user = process.env.HTTPS_TEST_USERNAME,
+  password = process.env.HTTPS_TEST_PASSWORD;
+if (!base || !user || !password)
+  throw new Error(
+    "Set HTTPS_TEST_URL, HTTPS_TEST_USERNAME, HTTPS_TEST_PASSWORD for an isolated test instance.",
+  );
+const evidence = path.resolve(
+  process.env.HTTPS_TEST_EVIDENCE ||
+    "E:/HTTPS-Deploy-Assistant/.local/evidence/ui-" + Date.now(),
+);
+if (process.platform === "win32" && !evidence.toLowerCase().startsWith("e:\\"))
+  throw new Error("Browser test artifacts must stay on E:.");
+fs.mkdirSync(evidence, { recursive: true });
+for (const dir of ["profile", "downloads", "tmp"])
+  fs.mkdirSync(path.join(evidence, dir), { recursive: true });
+const chrome =
+  process.env.HTTPS_TEST_CHROME ||
+  "C:/Program Files/Google/Chrome/Application/chrome.exe";
+const log = fs.openSync(path.join(evidence, "chrome.log"), "w"),
+  child = spawn(
+    chrome,
+    [
+      "--headless=new",
+      "--disable-gpu",
+      "--disable-breakpad",
+      "--disable-crash-reporter",
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--remote-debugging-port=0",
+      "--user-data-dir=" + path.join(evidence, "profile"),
+      "about:blank",
+    ],
+    {
+      windowsHide: true,
+      stdio: ["ignore", log, log],
+      env: {
+        ...process.env,
+        TEMP: path.join(evidence, "tmp"),
+        TMP: path.join(evidence, "tmp"),
+      },
+    },
+  );
+let ws,
+  nextID = 1;
+const pending = new Map(),
+  failures = [],
+  passes = [];
+const upstreamServer = http.createServer((req, res) => {
+  res.setHeader("Content-Type", "text/plain");
+  res.end("Isolated UI test upstream");
+});
+let createdSite = "",
+  createdProvider = "";
+const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, message, timeout = 15000) {
+  const start = Date.now();
+  while (Date.now() - start < timeout) {
+    try {
+      if (await fn()) return;
+    } catch (_) {}
+    await delay(100);
+  }
+  throw new Error("Timeout: " + message);
+}
+function command(method, params = {}) {
+  const id = nextID++;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error("CDP timeout: " + method));
+    }, 25000);
+    pending.set(id, { resolve, reject, timer });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+}
+async function evaluate(expression) {
+  const r = await command("Runtime.evaluate", {
+    expression,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  if (r.exceptionDetails)
+    throw new Error(
+      r.exceptionDetails.text +
+        ": " +
+        r.exceptionDetails.exception?.description,
+    );
+  return r.result.value;
+}
+const exists = (selector) =>
+  evaluate("Boolean(document.querySelector(" + JSON.stringify(selector) + "))");
+async function fill(selector, value) {
+  await evaluate(
+    "(()=>{const el=document.querySelector(" +
+      JSON.stringify(selector) +
+      ');if(!el)throw new Error("Missing input");el.value=' +
+      JSON.stringify(value) +
+      ';el.dispatchEvent(new Event("input",{bubbles:true}));el.dispatchEvent(new Event("change",{bubbles:true}));})()',
+  );
+}
+async function click(selector) {
+  await evaluate(
+    "(()=>{const el=document.querySelector(" +
+      JSON.stringify(selector) +
+      ');if(!el)throw new Error("Missing control: ' +
+      selector.replace(/"/g, "") +
+      '");el.click();})()',
+  );
+}
+async function submit(selector) {
+  await evaluate(
+    "document.querySelector(" + JSON.stringify(selector) + ").requestSubmit()",
+  );
+}
+async function text() {
+  return evaluate("document.body.innerText");
+}
+async function go(hash) {
+  await evaluate("location.hash=" + JSON.stringify(hash));
+  await until(() => exists("h1"), "page heading");
+  await delay(200);
+}
+async function shot(name) {
+  await delay(400);
+  const r = await command("Page.captureScreenshot", {
+    format: "png",
+    captureBeyondViewport: false,
+  });
+  fs.writeFileSync(
+    path.join(evidence, name + ".png"),
+    Buffer.from(r.data, "base64"),
+  );
+}
+function pass(name) {
+  passes.push(name);
+  console.log("PASS " + name);
+}
+async function request(api, method = "GET", body) {
+  return evaluate(
+    '(async()=>{const session=(await(await fetch("/api/session")).json()).data;const response=await fetch(' +
+      JSON.stringify("/api" + api) +
+      ",{method:" +
+      JSON.stringify(method) +
+      ',headers:{"Content-Type":"application/json","X-CSRF-Token":session.csrfToken},' +
+      (body ? "body:" + JSON.stringify(JSON.stringify(body)) + "," : "") +
+      "});return {status:response.status,body:await response.json()};})()",
+  );
+}
+(async () => {
+  try {
+    await new Promise((resolve, reject) => {
+      upstreamServer.once("error", reject);
+      upstreamServer.listen(19091, "127.0.0.1", resolve);
+    });
+    await until(
+      () => fs.existsSync(path.join(evidence, "profile", "DevToolsActivePort")),
+      "Chrome DevTools start",
+    );
+    const port = fs
+      .readFileSync(
+        path.join(evidence, "profile", "DevToolsActivePort"),
+        "utf8",
+      )
+      .split(/\r?\n/)[0];
+    const tab = await (
+      await fetch("http://127.0.0.1:" + port + "/json/new?about:blank", {
+        method: "PUT",
+      })
+    ).json();
+    ws = new WebSocket(tab.webSocketDebuggerUrl);
+    await new Promise((r, j) => {
+      ws.onopen = r;
+      ws.onerror = j;
+    });
+    ws.onmessage = (event) => {
+      const r = JSON.parse(event.data);
+      if (r.id && pending.has(r.id)) {
+        const p = pending.get(r.id);
+        clearTimeout(p.timer);
+        pending.delete(r.id);
+        r.error ? p.reject(new Error(r.error.message)) : p.resolve(r.result);
+      }
+    };
+    await command("Page.enable");
+    await command("Runtime.enable");
+    await command("Emulation.setDeviceMetricsOverride", {
+      width: 1440,
+      height: 1000,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await command("Browser.setDownloadBehavior", {
+      behavior: "allow",
+      downloadPath: path.join(evidence, "downloads"),
+    });
+    await command("Page.navigate", { url: base });
+    await until(() => exists('[data-form="login"]'), "login form");
+    await shot("01-login-desktop");
+    await fill('[name="username"]', user);
+    await fill('[name="password"]', "deliberately-wrong-password");
+    await submit('[data-form="login"]');
+    await until(
+      () => exists("#login-error:not([hidden])"),
+      "wrong password error",
+    );
+    assert.match(await text(), /密码|登录|账号/);
+    pass("login error is visible");
+    await fill('[name="password"]', password);
+    await submit('[data-form="login"]');
+    await until(() => exists(".workspace"), "authenticated dashboard");
+    await until(
+      () => evaluate('!document.querySelector(".loading-line")'),
+      "dashboard data",
+    );
+    pass("real session login and dashboard");
+    await shot("02-dashboard-desktop");
+    const glass = await evaluate(
+      'getComputedStyle(document.querySelector(".panel")).backdropFilter',
+    );
+    assert.match(glass, /blur/);
+    const card = await evaluate(
+      '(()=>{const r=document.querySelector(".stat-card").getBoundingClientRect();return {x:r.x+25,y:r.y+25};})()',
+    );
+    await command("Input.dispatchMouseEvent", {
+      type: "mouseMoved",
+      x: card.x,
+      y: card.y,
+    });
+    await delay(350);
+    assert.notEqual(
+      await evaluate(
+        'getComputedStyle(document.querySelector(".stat-card")).transform',
+      ),
+      "none",
+    );
+    await shot("02a-glass-card-hover");
+    pass("glass surface and actual card hover feedback are rendered");
+    await command("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+    });
+    assert.equal(
+      await evaluate(
+        'getComputedStyle(document.querySelector(".stat-card")).transform',
+      ),
+      "none",
+    );
+    assert.equal(
+      await evaluate(
+        'getComputedStyle(document.querySelector(".page-heading")).animationName',
+      ),
+      "none",
+    );
+    pass("reduced motion disables hover displacement and entrance animation");
+    await command("Emulation.setEmulatedMedia", { features: [] });
+    await command("Input.dispatchMouseEvent", {
+      type: "mouseMoved",
+      x: 0,
+      y: 0,
+    });
+    await delay(300);
+    await command("Emulation.setDeviceMetricsOverride", {
+      width: 1440,
+      height: 420,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    const scrolls = await evaluate(
+      '(()=>{const side=document.querySelector(".sidebar"), main=document.querySelector(".content"), sideY=side.getBoundingClientRect().y; main.scrollTop=100; const sidebarStayed=side.getBoundingClientRect().y===sideY; const mainTop=main.scrollTop; side.scrollTop=100; return {sidebarStayed,mainStayed:main.scrollTop===mainTop,sidebarScroll:side.scrollTop,mainScroll:mainTop};})()',
+    );
+    assert.equal(scrolls.sidebarStayed, true);
+    assert.equal(scrolls.mainStayed, true);
+    assert.ok(scrolls.sidebarScroll > 0);
+    assert.ok(scrolls.mainScroll > 0);
+    pass("sidebar and content scroll independently at short viewport");
+    await shot("02b-independent-scroll");
+    await command("Emulation.setDeviceMetricsOverride", {
+      width: 1440,
+      height: 1000,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await go("providers");
+    await click('[data-action="new-provider"]');
+    await fill('[name="name"]', "UI 自动测试连接");
+    await fill('[name="zone"]', "ui-smoke.invalid");
+    await fill('[name="apiToken"]', "isolated-ui-test-not-a-live-token");
+    await submit('[data-form="provider"]');
+    await until(
+      () => evaluate('!document.getElementById("editor").open'),
+      "provider saved",
+    );
+    let r = await request("/providers");
+    assert.equal(r.status, 200);
+    const p = r.body.data.find((x) => x.name === "UI 自动测试连接");
+    assert.ok(p);
+    createdProvider = p.id;
+    assert.equal(p.credentials, undefined);
+    assert.equal(p.hasCredentials, true);
+    pass("provider create stores masked credentials");
+    await click('[data-action="edit-provider"][data-id="' + p.id + '"]');
+    assert.equal(
+      await evaluate('document.querySelector("[name=apiToken]").value'),
+      "",
+    );
+    await submit('[data-form="provider"]');
+    await until(
+      () => evaluate('!document.getElementById("editor").open'),
+      "provider edit",
+    );
+    r = await request("/providers");
+    assert.equal(r.body.data.find((x) => x.id === p.id).hasCredentials, true);
+    pass("provider edit preserves blank credentials");
+    await go("sites");
+    await click('[data-action="new-site"]');
+    await fill('[name="name"]', "UI 自动测试网站");
+    await fill('[name="domains"]', "https://bad.example.com");
+    await fill('[name="upstream"]', "http://127.0.0.1:19091");
+    await submit('[data-form="site"]');
+    await until(
+      () => exists("#editor .form-error:not([hidden])"),
+      "domain validation",
+    );
+    assert.match(await text(), /完整域名/);
+    pass("invalid domain is blocked with Chinese message");
+    await fill('[name="domains"]', "ui-smoke.invalid");
+    await submit('[data-form="site"]');
+    await until(
+      () => evaluate('!document.getElementById("editor").open'),
+      "site saved",
+    );
+    r = await request("/sites");
+    const site = r.body.data.find((x) => x.name === "UI 自动测试网站");
+    assert.ok(site);
+    createdSite = site.id;
+    assert.equal(site.status, "draft");
+    pass("site save creates draft, does not apply");
+    await click('[data-action="edit-site"][data-id="' + site.id + '"]');
+    await click('[name="template"][value="yoga"]');
+    await click('[name="streaming"]');
+    await submit('[data-form="site"]');
+    await until(
+      () => evaluate('!document.getElementById("editor").open'),
+      "site update",
+    );
+    r = await request("/sites");
+    const edited = r.body.data.find((x) => x.id === site.id);
+    assert.equal(edited.template, "yoga");
+    assert.equal(edited.streaming, true);
+    pass("site edits persist Yoga and streaming settings");
+    if (process.env.HTTPS_TEST_APPLY === "1") {
+      await click('[data-action="apply-site"][data-id="' + site.id + '"]');
+      await until(
+        async () => {
+          const jobs = (await request("/jobs")).body.data;
+          const job = jobs.find((j) => j.siteId === site.id);
+          if (job && job.state === "failed") throw new Error(job.message);
+          const sites = (await request("/sites")).body.data;
+          return (
+            jobs.some((j) => j.siteId === site.id && j.state === "succeeded") &&
+            sites.some((s) => s.id === site.id && s.status === "applied")
+          );
+        },
+        "real Caddy apply job",
+        30000,
+      );
+      await click('[data-action="refresh"]');
+      await until(
+        () => evaluate('!document.querySelector(".loading-line")'),
+        "applied UI refresh",
+      );
+      assert.match(await text(), /已应用/);
+      pass(
+        "real Caddy apply job is shown separately from certificate readiness",
+      );
+    }
+    await shot("03-sites-desktop");
+    await click('[data-action="check-site"][data-id="' + site.id + '"]');
+    await until(() => exists("#editor[open]"), "site check dialog", 35000);
+    assert.match(await text(), /域名解析/);
+    assert.match(await text(), /上游服务/);
+    assert.match(await text(), /HTTPS 证书/);
+    pass("site check shows actual component results");
+    await shot("04-site-check");
+    await click('#editor [data-action="close-dialog"]');
+    await go("backup");
+    await click('[data-action="download-backup"]');
+    await until(
+      () =>
+        fs
+          .readdirSync(path.join(evidence, "downloads"))
+          .some((x) => x.endsWith(".zip")),
+      "backup download",
+      30000,
+    );
+    const backup = fs
+      .readdirSync(path.join(evidence, "downloads"))
+      .find((x) => x.endsWith(".zip"));
+    const root = await command("DOM.getDocument"),
+      node = await command("DOM.querySelector", {
+        nodeId: root.root.nodeId,
+        selector: "#backup-file",
+      });
+    await command("DOM.setFileInputFiles", {
+      nodeId: node.nodeId,
+      files: [path.join(evidence, "downloads", backup)],
+    });
+    await submit('[data-form="inspect-backup"]');
+    await until(
+      () => evaluate('document.body.innerText.includes("备份摘要")'),
+      "backup summary",
+      30000,
+    );
+    assert.match(await text(), /网关备份/);
+    pass("real backup download and upload inspect");
+    await shot("05-backup-desktop");
+    await go("diagnostics");
+    await until(() => exists(".diagnostic-item"), "diagnostics loaded", 30000);
+    pass("diagnostics load real API results");
+    await command("Emulation.setDeviceMetricsOverride", {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 1,
+      mobile: true,
+    });
+    await go("overview");
+    assert.equal(
+      await evaluate("document.documentElement.scrollWidth>innerWidth"),
+      false,
+    );
+    await delay(6800);
+    await shot("06-dashboard-mobile");
+    await click('[data-action="toggle-nav"]');
+    assert.equal(
+      await evaluate(
+        'document.querySelector(".workspace").classList.contains("nav-open")',
+      ),
+      true,
+    );
+    await shot("07-mobile-navigation");
+    await click('.nav-link[href="#sites"]');
+    await until(
+      () => evaluate('location.hash==="#sites"'),
+      "mobile site navigation",
+    );
+    await shot("08-sites-mobile");
+    await click('[data-action="edit-site"][data-id="' + site.id + '"]');
+    assert.equal(
+      await evaluate(
+        'document.getElementById("editor").scrollWidth>innerWidth',
+      ),
+      false,
+    );
+    await shot("09-editor-mobile");
+    await evaluate('document.getElementById("editor").close()');
+    pass("mobile navigation and editor fit viewport");
+    await go("sites");
+    await click('[data-action="delete-site"][data-id="' + site.id + '"]');
+    await submit('[data-form="delete-site"]');
+    await until(
+      () => evaluate('!document.getElementById("editor").open'),
+      "site deleted",
+    );
+    await until(
+      async () => {
+        const r = await request("/sites");
+        return !r.body.data.some((x) => x.id === site.id);
+      },
+      "delete job completed",
+      30000,
+    );
+    createdSite = "";
+    await go("providers");
+    await click('[data-action="delete-provider"][data-id="' + p.id + '"]');
+    await submit('[data-form="delete-provider"]');
+    await until(
+      () => evaluate('!document.getElementById("editor").open'),
+      "provider deleted",
+    );
+    createdProvider = "";
+    r = await request("/providers");
+    assert.ok(!r.body.data.some((x) => x.id === p.id));
+    pass("confirmed deletes remove only test records");
+    await go("settings");
+    await click('[data-action="change-password"]');
+    await fill('[name="currentPassword"]', password);
+    await fill('[name="newPassword"]', password + "X");
+    await fill('[name="confirmPassword"]', password + "X");
+    await submit('[data-form="password"]');
+    await until(
+      () => exists('[data-form="login"]'),
+      "password change signs out",
+    );
+    assert.equal(
+      await evaluate('document.getElementById("editor").open'),
+      false,
+    );
+    await fill('[name="username"]', user);
+    await fill('[name="password"]', password + "X");
+    await submit('[data-form="login"]');
+    await until(() => exists(".workspace"), "login with new password");
+    await go("settings");
+    await click('[data-action="change-password"]');
+    await fill('[name="currentPassword"]', password + "X");
+    await fill('[name="newPassword"]', password);
+    await fill('[name="confirmPassword"]', password);
+    await submit('[data-form="password"]');
+    await until(() => exists('[data-form="login"]'), "restored test password");
+    await fill('[name="username"]', user);
+    await fill('[name="password"]', password);
+    await submit('[data-form="login"]');
+    await until(() => exists(".workspace"), "restored password login");
+    pass("password change closes modal and requires fresh session");
+    await click('[data-action="logout"]');
+    await until(() => exists('[data-form="login"]'), "logout");
+    pass("logout returns to login");
+  } catch (err) {
+    failures.push(err.stack);
+    console.error(err.stack);
+    try {
+      if (ws?.readyState === 1) await shot("failure");
+    } catch (_) {}
+    process.exitCode = 1;
+  } finally {
+    if (ws?.readyState === 1) {
+      try {
+        if (createdSite)
+          await request(
+            "/sites/" + encodeURIComponent(createdSite),
+            "DELETE",
+            {},
+          );
+        if (createdProvider)
+          await request(
+            "/providers/" + encodeURIComponent(createdProvider),
+            "DELETE",
+            {},
+          );
+      } catch (_) {}
+      try {
+        await command("Browser.close");
+      } catch (_) {}
+      ws.close();
+    }
+    upstreamServer.close();
+    child.kill();
+    fs.writeFileSync(
+      path.join(evidence, "result.json"),
+      JSON.stringify(
+        {
+          base,
+          passed: passes,
+          failures,
+          finishedAt: new Date().toISOString(),
+        },
+        null,
+        2,
+      ),
+    );
+    console.log("Evidence: " + evidence);
+  }
+})();

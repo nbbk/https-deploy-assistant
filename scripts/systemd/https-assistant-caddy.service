@@ -1,0 +1,39 @@
+[Unit]
+Description=HTTPS Deploy Assistant Caddy gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=https-assistant
+Group=https-assistant
+RuntimeDirectory=https-assistant
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=restart
+Environment=XDG_DATA_HOME=/var/lib/https-assistant/caddy-xdg
+Environment=XDG_CONFIG_HOME=/var/lib/https-assistant/caddy-config
+ExecStart=/opt/https-assistant/bin/caddy run --config /var/lib/https-assistant/initial.json --resume
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+UMask=0077
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/https-assistant /var/log/https-assistant /run/https-assistant
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+LockPersonality=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=100
+LogNamespace=https-assistant
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,23 @@
+{
+  "passed": [
+    "login error is visible",
+    "real session login and dashboard",
+    "glass surface and actual card hover feedback are rendered",
+    "reduced motion disables hover displacement and entrance animation",
+    "sidebar and content scroll independently at short viewport",
+    "provider create stores masked credentials",
+    "provider edit preserves blank credentials",
+    "invalid domain is blocked with Chinese message",
+    "site save creates draft, does not apply",
+    "site edits persist Yoga and streaming settings",
+    "site check shows actual component results",
+    "real backup download and upload inspect",
+    "diagnostics load real API results",
+    "mobile navigation and editor fit viewport",
+    "confirmed deletes remove only test records",
+    "password change closes modal and requires fresh session",
+    "logout returns to login"
+  ],
+  "failures": [],
+  "finishedAt": "2026-11-29T02:52:45.518Z"
+}

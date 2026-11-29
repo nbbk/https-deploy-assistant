@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <meta name="referrer" content="same-origin" />
+    <title>HTTPS 部署助手</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/core.js" defer></script>
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">跳转到主要内容</a>
+    <div id="app">
+      <div class="loading-screen" role="status">正在连接部署助手…</div>
+    </div>
+    <div
+      id="notifications"
+      class="notifications"
+      aria-live="polite"
+      aria-atomic="false"
+    ></div>
+    <dialog id="editor" aria-labelledby="dialog-title"></dialog>
+  </body>
+</html>

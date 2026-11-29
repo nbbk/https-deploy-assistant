@@ -1,0 +1,33 @@
+{
+  "status": "passed",
+  "checks": [
+    "backend unit does not bind-mount Caddy runtime directory (static)",
+    "Caddy unit preserves its runtime directory across restart (static)",
+    "CLI input rejection occurs before persistent account/install creation",
+    "failed preflight removes its temporary installation directory",
+    "invalid management domain remains retryable without persistent state",
+    "password-file permission check rejects group/world access",
+    "corrected input can retry and finish installation",
+    "private data and account-owned directory modes are requested",
+    "repeat installation refuses existing state",
+    "successful update replaces only assistant while preserving data and Caddy",
+    "failed update restores previous binary and restarts it",
+    "active but HTTP-unready update restores previous working binary",
+    "uninstall requires explicit confirmation",
+    "uninstall removes managed services and binaries only",
+    "uninstall preserves data certificates account and other projects",
+    "startup HTTP readiness failure is reported with retained data",
+    "occupied gateway port rejects without creating account/state",
+    "existing Caddy service is not adopted or replaced"
+  ],
+  "scope": "mocked Linux OS/service/network contract only; not Linux deployment",
+  "permissions": "requested modes/owners and permission rejection branch only; no native Linux enforcement",
+  "sourceSHA256": {
+    "scripts/install.sh": "46c35477f5b83be6c139d21fb6197aee83e0788bd532a4258baad9ab9ba3da4f",
+    "scripts/uninstall.sh": "6f219dbb3c955da33b2ac6870c04982706d43283b6268aecc6be0cef071ace86",
+    "scripts/systemd/https-assistant.service": "6b082b1e893f3575fa4e82a412526ab829b4e62461e01d2a3145555ac1d6caee",
+    "scripts/systemd/https-assistant-caddy.service": "eafe1fe61827d079e0e4f6216d6b8b44202cb36b5c775c5e155ae9f4c6bc9548",
+    "tests/integration/installer_contract.py": "1bf3611704585fba4a996a0548929029efc1a6ec2d6db6a047fc262e7f7e2099"
+  },
+  "verifiedDate": "2026-11-29"
+}

@@ -1,0 +1,10 @@
+.local/
+dist/
+*.db
+*.db-shm
+*.db-wal
+*.key
+*.zip
+*.tar.gz
+config.json
+.env

@@ -1,0 +1,24 @@
+{
+  "status": "passed",
+  "checks": [
+    "Pebble API trusted only by explicit test CA",
+    "generic site saved",
+    "generic apply queued",
+    "real ACME HTTP-01 issuance and trusted hostname verification",
+    "ACME-issued certificate serves real upstream",
+    "automatic renewal replaces certificate without gateway restart",
+    "HTTP-01 challenge recorded and validation not bypassed",
+    "Windows system ROOT trust unchanged",
+    "all owned subprocesses stopped"
+  ],
+  "error": null,
+  "localACMEChallenge": "http-01",
+  "publicCAIssued": false,
+  "publicDNSVerified": false,
+  "fixtureChanges": [
+    "only local CA endpoint/trust roots",
+    "fresh isolated storage",
+    "short renewal interval"
+  ],
+  "verifiedDate": "2026-11-29"
+}
