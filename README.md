@@ -25,7 +25,7 @@
 
 ## 源码构建
 
-需要 Go 1.26 或更新版本（本次验证使用 Go 1.27.4），不需要 Node 运行环境或 CGO。
+服务器版 Go 程序构建需要 Go 1.26 或更新版本（本次验证使用 Go 1.27.4），无需 Node 或 CGO。Cloudflare 源码构建和网页 JavaScript 测试需要 Node.js 22；发行打包脚本还需要 Python 3。
 
 ```sh
 go test ./...
@@ -41,7 +41,9 @@ python3 scripts/build-release.py
 
 ## 当前边界
 
-提供 Linux amd64/arm64 部署包和 Windows amd64 本地验证包；正式安装目标是 Linux systemd。Windows 下使用隔离 Caddy 本地 CA 完成真实 TLS/代理/恢复测试，不安装测试根证书到系统信任库。本次已使用用户授权区域中的独立随机子域完成 Cloudflare 真实 A/AAAA 生命周期，并清理全部测试记录、临时凭据和测试数据库。阿里云 DNS 仅做协议合同测试；Pebble 完成真实 HTTP-01 与自动续期，但没有签发公网受信任证书。Linux systemd 安装仍未在真实 Linux 主机执行，交叉编译与模拟合同测试不等于实机部署。
+提供 Linux amd64/arm64 部署包和 Windows amd64 本地验证包；正式安装目标是 Linux systemd。v0.2.0 已通过 [GitHub CI](https://github.com/nbbk/https-deploy-assistant/actions/runs/46229305154) 的 test、cloudflare、linux-install 三项检查：在真实 Ubuntu 24.04 临时运行器上完成 systemd 安装、登录、服务重启、更新与卸载；隔离 Caddy 测试覆盖真实 TLS、代理和恢复。详见[当前验收结果](docs/validation.md)。
+
+Cloudflare 真实 A/AAAA 生命周期和 Pebble HTTP-01/自动续期是 v0.1.0 的历史验证；当时的随机子域记录、临时凭据和测试数据库已清理，不代表 v0.2.0 已重新执行公网验收。当前新增 DNS 服务商及阿里云、七牛 Kodo/R2/S3 远程存储采用协议合同测试；Cloudflare 公网 Worker、自定义域名绑定及免费方案 CPU 用量尚未实测。未签发公网受信任证书，也未把测试根证书安装到系统信任库。
 
 瑜伽模板不会自动修改瑜伽内部 Nginx。若旧版内部 Nginx 覆盖 `X-Forwarded-Proto`，需按兼容教程检查应用的 `APP_URL` 与内部代理配置，不能仅靠外层网关修正。
 
