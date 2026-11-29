@@ -1,6 +1,6 @@
 # Enhanced Caddy build contract
 
-The extension has passed isolated Pebble runtime checks for manual renewal, immediate live certificate replacement, subsequent automatic renewal, and failure preservation. This is not a public CA issuance result. Native Linux installation/update/rollback remains a separate CI release gate; see docs/validation.md.
+The extension has passed isolated Pebble runtime checks for manual renewal, immediate live certificate replacement, subsequent automatic renewal, and failure preservation. This is not a public CA issuance result. Native Linux installation, intentional failure rollback to enhanced and stock Caddy, and successful stock-to-enhanced upgrade passed [CI 46300344633](https://github.com/nbbk/https-deploy-assistant/actions/runs/46300344633) at source `c04b0844c2b55902f3ac5047db75eacf8ca311ef`. Start-limit state is isolated between independent test scenarios following independent review. See docs/validation.md for the remaining validation boundaries.
 
 - Upstream: `github.com/caddyserver/caddy/v2@v2.11.9`
 - Official git commit: `0d98caea58f794f88e709b1bef2880996a471bca`

@@ -1,12 +1,12 @@
 {
   "recordedAtUTC": "2026-11-29T18:59:21.571717+00:00",
-  "status": "local validation passed; independent release review and CI pending",
+  "status": "local validation and GitHub CI passed; test, cloudflare and linux-install all succeeded",
   "checks": {
     "goGateway": 49,
     "goBrowser": 28,
     "cfBrowser": 26,
     "cfRuntime": 24,
-    "cfUnit": 74,
+    "cfUnit": 77,
     "installerContract": 24,
     "installerStaticIncluded": 2,
     "goVet": true,
@@ -17,9 +17,9 @@
     "uiUnit": 20
   },
   "limitations": [
-    "Installer fixture mocks Linux OS/systemd/flock/permission operations; native Linux remains CI gate",
+    "Local installer fixture mocks OS/systemd/flock; separate native Linux CI passed, but real flock contention is not separately asserted",
     "CF certificate/DNS provider endpoints use protocol tests, no real public account/binding",
-    "Go/CF browser evidence precedes final backend-only redirect/pagination fixes; targeted regressions cover final deltas",
+    "Go/CF browser evidence precedes final backend redirect/pagination fixes and final UI target/button wording; targeted backend regressions and 20 UI unit tests cover those separate deltas, not a new browser run",
     "First Go unit run hit Windows UDP port permission failure, owner corrected TCP+UDP fixture allocation and reran full Go test successfully",
     "Final UI app/core/unit-only revision passed 20 unit tests and JavaScript syntax checks; browser suite was not rerun at these final UI hashes, and existing browser results retain their earlier-run scope"
   ],
@@ -50,7 +50,23 @@
     "web/tests/core.test.cjs": "f2f87468565f38b8a329d57a714fdb745ada84a4e8ebdbeaefb2256a79277768"
   },
   "version": "0.3.0",
-  "linuxNativeCI": "pending v0.3 GitHub-hosted execution; v0.2 success is historical only",
+  "linuxNativeCI": {
+    "conclusion": "success",
+    "runId": "46300344633",
+    "jobId": "141463572152",
+    "url": "https://github.com/nbbk/https-deploy-assistant/actions/runs/46300344633",
+    "codeCommit": "c04b0844c2b55902f3ac5047db75eacf8ca311ef",
+    "runner": "ubuntu-24.04",
+    "scenarios": [
+      "fresh installation",
+      "enhanced failure and dual-binary rollback",
+      "stock failure and dual-binary rollback",
+      "stock to enhanced successful upgrade",
+      "login and uninstall"
+    ],
+    "startLimit": "state isolated between independent scenarios; independently reviewed",
+    "flockContention": "not separately asserted"
+  },
   "finalUIRevisionSHA256": {
     "web/app.js": "8a2d4bbdd58e9fbb3059fdb442fc13e20e194865ad0fe8deb9e45153d2213634",
     "web/core.js": "6f03f9a03a6761411fee61baaae662e915dc0f7d40f89194a1139eee098cc15e",
@@ -59,5 +75,25 @@
   "browserRunUIRevisionSHA256": {
     "web/app.js": "6f900772da0e969b854572b540f4c1a418eec0a5c6b2b4be6cf6d749de9bc708",
     "web/core.js": "fc2caaa436f0653c7c38cbbf71c041124fb2a34c4e91abc82bee666b6507577d"
+  },
+  "cloudflareCI": {
+    "conclusion": "success",
+    "runId": "46300344633",
+    "codeCommit": "c04b0844c2b55902f3ac5047db75eacf8ca311ef",
+    "unitTests": 77
+  },
+  "ci": {
+    "conclusion": "success",
+    "runId": "46300344633",
+    "url": "https://github.com/nbbk/https-deploy-assistant/actions/runs/46300344633",
+    "codeCommit": "c04b0844c2b55902f3ac5047db75eacf8ca311ef",
+    "jobs": {
+      "test": "success",
+      "cloudflare": "success",
+      "linux-install": "success"
+    },
+    "goRace": true,
+    "goVet": true,
+    "uiUnit": 20
   }
 }
