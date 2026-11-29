@@ -10,6 +10,7 @@
     "invalid domain is blocked with Chinese message",
     "site save creates draft, does not apply",
     "site edits persist Yoga and streaming settings",
+    "real Caddy apply job is shown separately from certificate readiness",
     "site check shows actual component results",
     "real backup download and upload inspect",
     "diagnostics load real API results",
@@ -19,5 +20,5 @@
     "logout returns to login"
   ],
   "failures": [],
-  "finishedAt": "2026-11-29T02:52:45.518Z"
+  "finishedAt": "2026-11-29T02:55:52.364Z"
 }

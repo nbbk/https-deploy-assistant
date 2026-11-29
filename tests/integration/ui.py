@@ -31,7 +31,7 @@ def main():
                 if h.api('GET','/api/session')[0]==200:break
             except (OSError,urllib.error.URLError):time.sleep(.1)
         else:raise RuntimeError('Test app failed to start')
-        env=dict(h.env,HTTPS_TEST_URL='http://'+HOST+':'+str(PORTS['app']),HTTPS_TEST_USERNAME='test-admin',HTTPS_TEST_PASSWORD=h.password,HTTPS_TEST_EVIDENCE=str(h.run/'browser'))
+        env=dict(h.env,HTTPS_TEST_APPLY='1',HTTPS_TEST_URL='http://'+HOST+':'+str(PORTS['app']),HTTPS_TEST_USERNAME='test-admin',HTTPS_TEST_PASSWORD=h.password,HTTPS_TEST_EVIDENCE=str(h.run/'browser'))
         subprocess.run([args.node,str(ROOT/'web'/'tests'/'browser-smoke.cjs')],env=env,cwd=ROOT,check=True)
         result=json.loads((h.run/'browser'/'result.json').read_text(encoding='utf-8'))
         if result['failures']:raise AssertionError('Browser acceptance reported failures')
