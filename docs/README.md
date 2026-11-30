@@ -5,6 +5,7 @@
 | 任务 | 教程 |
 | --- | --- |
 | 自有服务器一键安装/更新 | [一键入口](one-click.md)、[包安装和首次登录](installation.md) |
+| 安装后设置或更换管理域名 | [管理域名维护](installation.md#安装后设置或更换管理域名) |
 | Cloudflare免费部署/GitHub自动更新 | [Cloudflare部署](cloudflare-deployment.md) |
 | DNS密钥怎么取、表单怎么填 | [10家服务商教程](providers.md)、[DNS与证书](dns-and-https.md) |
 | 创建站点、迁入域名、证书、路径分流和维护 | [站点配置与日常维护](site-management.md) |

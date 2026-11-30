@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const Version = "0.3.1"
+const Version = "0.3.2"
 const backupFormat = "https-assistant-gateway-v1"
 
 type Config struct {
@@ -101,19 +101,26 @@ type Journal struct {
 	SiteID     string          `json:"siteId"`
 	Delete     bool            `json:"delete"`
 }
+type ManagementJournal struct {
+	Before     Config `json:"before"`
+	After      Config `json:"after"`
+	BeforeHash string `json:"beforeHash"`
+	AfterHash  string `json:"afterHash"`
+}
 type State struct {
-	CaddyData    string                   `json:"caddyData,omitempty"`
-	Storage      map[string]StorageTarget `json:"storage,omitempty"`
-	Schedule     BackupPlan               `json:"schedule"`
-	Schema       int                      `json:"schema"`
-	Username     string                   `json:"username"`
-	PasswordHash string                   `json:"passwordHash"`
-	Providers    map[string]Provider      `json:"providers"`
-	Sites        map[string]Site          `json:"sites"`
-	Applied      map[string]Site          `json:"applied"`
-	Jobs         []Job                    `json:"jobs"`
-	AppliedHash  string                   `json:"appliedHash"`
-	Journal      *Journal                 `json:"journal,omitempty"`
+	ManagementJournal *ManagementJournal       `json:"managementJournal,omitempty"`
+	CaddyData         string                   `json:"caddyData,omitempty"`
+	Storage           map[string]StorageTarget `json:"storage,omitempty"`
+	Schedule          BackupPlan               `json:"schedule"`
+	Schema            int                      `json:"schema"`
+	Username          string                   `json:"username"`
+	PasswordHash      string                   `json:"passwordHash"`
+	Providers         map[string]Provider      `json:"providers"`
+	Sites             map[string]Site          `json:"sites"`
+	Applied           map[string]Site          `json:"applied"`
+	Jobs              []Job                    `json:"jobs"`
+	AppliedHash       string                   `json:"appliedHash"`
+	Journal           *Journal                 `json:"journal,omitempty"`
 }
 
 func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }

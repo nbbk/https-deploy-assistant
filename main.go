@@ -28,7 +28,7 @@ func main() {
 }
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("用法: https-assistant init|serve|render|restore|version [选项]")
+		return errors.New("用法: https-assistant init|serve|render|restore|management-domain|version [选项]")
 	}
 	if args[0] == "version" {
 		fmt.Println(Version)
@@ -75,7 +75,7 @@ func run(args []string) error {
 		return e
 	}
 	var processLock *flock.Flock
-	if args[0] == "serve" {
+	if args[0] == "serve" || args[0] == "management-domain" {
 		processLock = flock.New(filepath.Join(*dir, ".serve.lock"))
 		locked, lockErr := processLock.TryLock()
 		if lockErr != nil {
@@ -105,6 +105,14 @@ func run(args []string) error {
 		}
 		_, e = os.Stdout.Write(b)
 		return e
+	}
+	if args[0] == "management-domain" {
+		app, err := newApp(*dir, cfg, store)
+		if err != nil {
+			return err
+		}
+		defer app.Close()
+		return app.managementDomain(os.Stdin, os.Stdout)
 	}
 	if args[0] != "serve" {
 		return errors.New("未知命令")

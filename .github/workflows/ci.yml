@@ -21,6 +21,7 @@ jobs:
       - run: node --test web/tests/core.test.cjs
       - run: bash -n scripts/*.sh
       - run: BASH_EXE=bash python3 scripts/tests/ports_contract.py
+      - run: BASH_EXE=bash python3 scripts/tests/management_domain_contract.py
       - name: Validate official UFW range syntax without changing rules
         run: |
           sudo apt-get update
@@ -54,5 +55,6 @@ jobs:
           cache: false
       - run: go build -trimpath -o "$RUNNER_TEMP/https-assistant" .
       - run: python3 scripts/build-caddy.py --output "$RUNNER_TEMP/enhanced/caddy" --stock-test-output "$RUNNER_TEMP/stock/caddy"
+      - run: bash scripts/tests/management-domain-smoke.sh "$RUNNER_TEMP/https-assistant" "$RUNNER_TEMP/enhanced/caddy"
       - name: Real systemd installation on disposable runner
         run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_TEMP bash scripts/tests/linux-install-smoke.sh "$RUNNER_TEMP/https-assistant" "$RUNNER_TEMP/enhanced/caddy" "$RUNNER_TEMP/stock/caddy"

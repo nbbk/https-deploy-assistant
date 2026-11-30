@@ -201,6 +201,9 @@ func (c *CaddyClient) Load(ctx context.Context, b []byte) error {
 	return nil
 }
 func (a *App) reconcile(ctx context.Context) error {
+	if a.store.Read().ManagementJournal != nil {
+		return errors.New("管理域名切换待协调，请重新运行 https domain")
+	}
 	st := a.store.Read()
 	current, e := a.caddy.Current(ctx)
 	if e != nil {

@@ -4,7 +4,7 @@ R=pathlib.Path(__file__).resolve().parents[2]
 base=R/'.local'/'bootstrap-contract'; base.mkdir(parents=True,exist_ok=True)
 bash=os.environ.get('BASH_EXE',r'C:\Program Files\Git\bin\bash.exe')
 with tempfile.TemporaryDirectory(dir=base) as td:
- d=pathlib.Path(td); b=d/'bin'; b.mkdir(); name='https-deploy-assistant-0.3.1-linux-amd64'
+ d=pathlib.Path(td); b=d/'bin'; b.mkdir(); name='https-deploy-assistant-0.3.2-linux-amd64'
  folder=d/name/'scripts'; folder.mkdir(parents=True)
  (folder/'install.sh').write_text('#!/bin/bash\nprintf "%s\\n" "$@" > "$FIXTURE/action"\necho called >> "$FIXTURE/action"\n',encoding='utf-8')
  archive=d/'asset.tar.gz'
@@ -42,7 +42,7 @@ with tempfile.TemporaryDirectory(dir=base) as td:
  dep_script=script.replace('if ! command -v curl >/dev/null || ! command -v sha256sum >/dev/null; then','if true; then').replace('/etc/os-release',pos+'/os-release')
  (d/'bootstrap.sh').write_text(dep_script,encoding='utf-8',newline='\n')
  original_curl=(b/'curl').read_text(encoding='utf-8')
- (b/'curl').write_text(original_curl.replace('case "$url" in','[[ "$url" == *"/v0.3.1/"* ]] || exit 12\ncase "$url" in'),encoding='utf-8')
+ (b/'curl').write_text(original_curl.replace('case "$url" in','[[ "$url" == *"/v0.3.2/"* ]] || exit 12\ncase "$url" in'),encoding='utf-8')
  p=run(['install']); assert p.returncode==0,p.stderr
  passed.append('dependency bootstrap preserves release version after os-release')
  (d/'bootstrap.sh').write_text(script,encoding='utf-8',newline='\n')

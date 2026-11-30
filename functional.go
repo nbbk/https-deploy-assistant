@@ -270,11 +270,18 @@ func certificateDetails(siteID, domain string, chain []*x509.Certificate, roots 
 	return c
 }
 func (a *App) probeCertificates(ctx context.Context, s Site) []Certificate {
+	return a.probeCertificatesAt(ctx, s, "")
+}
+func (a *App) probeCertificatesAt(ctx context.Context, s Site, address string) []Certificate {
 	out := []Certificate{}
 	for _, domain := range s.Domains {
 		// Inspect invalid/expired certificates too; verification is explicitly performed below.
 		dialer := tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: &tls.Config{ServerName: domain, MinVersion: tls.VersionTLS12, InsecureSkipVerify: true}}
-		conn, e := dialer.DialContext(ctx, "tcp", net.JoinHostPort(domain, fmt.Sprint(a.cfg.HTTPSPort)))
+		target := address
+		if target == "" {
+			target = net.JoinHostPort(domain, fmt.Sprint(a.cfg.HTTPSPort))
+		}
+		conn, e := dialer.DialContext(ctx, "tcp", target)
 		if e != nil {
 			out = append(out, Certificate{SiteID: s.ID, Domain: domain, Status: "unavailable", CheckedAt: now(), Message: "未取得HTTPS证书，请检查DNS、入口端口和Caddy日志"})
 			continue

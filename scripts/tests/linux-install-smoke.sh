@@ -56,6 +56,11 @@ check_command() {
  https status
 }
 check_command
+# Exercise the installed wrapper's real maintenance lifecycle without requesting a public certificate.
+caddy_pid=$(systemctl show -p MainPID --value https-assistant-caddy.service)
+printf '\n' | https domain
+systemctl is-active --quiet https-assistant.service
+[[ $(systemctl show -p MainPID --value https-assistant-caddy.service) == "$caddy_pid" ]]
 printf 'Command parent permissions after installation:\n'
 stat -c '%n uid=%u gid=%g mode=%a' /opt /usr /usr/local /usr/local/bin
 [[ $(stat -c '%n uid=%u gid=%g mode=%a' /opt /usr /usr/local /usr/local/bin) == "$command_parent_modes" ]]

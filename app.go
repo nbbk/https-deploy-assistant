@@ -57,6 +57,10 @@ func newApp(dir string, cfg Config, store *Store) (*App, error) {
 	if err := a.resumeRestore(); err != nil {
 		return nil, err
 	}
+	// Recovery runs before serving; cfg remains immutable while requests run.
+	if err := a.recoverManagement(context.Background()); err != nil {
+		fmt.Fprintln(os.Stderr, "管理域名状态待协调（SSH入口保留）:", err)
+	}
 	return a, nil
 }
 func (a *App) Close() {
@@ -326,6 +330,10 @@ func (a *App) password(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]bool{"ok": true})
 }
 func (a *App) lockOperation(w http.ResponseWriter) bool {
+	if a.store.Read().ManagementJournal != nil {
+		failure(w, 409, "management_pending", "管理域名切换待协调，请检查Caddy后重新运行 https domain")
+		return false
+	}
 	if !a.opMu.TryLock() {
 		failure(w, 409, "busy", "已有操作正在执行，请稍候刷新")
 		return false

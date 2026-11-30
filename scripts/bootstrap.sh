@@ -4,15 +4,15 @@
 set -Eeuo pipefail
 umask 077
 REPO=${HTTPS_ASSISTANT_REPO:-nbbk/https-deploy-assistant}
-VERSION=${HTTPS_ASSISTANT_VERSION:-0.3.1}
+VERSION=${HTTPS_ASSISTANT_VERSION:-0.3.2}
 MODE=menu
-usage() { printf '%s\n' '用法：bash bootstrap.sh --repo OWNER/REPO [--version 0.3.1] [install|update|status|uninstall|ports] [-- 安装选项]；动作：install 安装、update 更新、status 查看状态、uninstall 卸载；省略动作进入中文菜单。'; }
+usage() { printf '%s\n' '用法：bash bootstrap.sh --repo OWNER/REPO [--version 0.3.2] [install|update|status|uninstall|ports|domain] [-- 安装选项]；动作：install 安装、update 更新、status 查看状态、uninstall 卸载；省略动作进入中文菜单。'; }
 ARGS=()
 while (($#)); do
  case "$1" in
  --repo) REPO=${2:?缺少仓库参数}; shift 2;;
  --version) VERSION=${2:?缺少版本参数}; shift 2;;
- install|update|status|uninstall|ports) MODE=$1; shift;;
+ install|update|status|uninstall|ports|domain) MODE=$1; shift;;
  --) shift; ARGS=("$@"); break;;
  -h|--help) usage; exit 0;;
  *) usage >&2; exit 2;;
@@ -85,12 +85,43 @@ ports_menu() {
  echo '所选端口规则已添加；实际可达性还取决于监听服务、区域/接口和云安全组。'
 }
 if [[ $MODE == menu ]]; then
- [[ -r /dev/tty ]] || { echo '当前没有可交互终端，请明确指定 install、update、status、uninstall 或 ports。' >&2; exit 2; }
+ [[ -r /dev/tty ]] || { echo '当前没有可交互终端，请明确指定 install、update、status、uninstall、ports 或 domain。' >&2; exit 2; }
  printf '当前安装/更新目标版本：%s（可通过 --version 指定其他已发布版本）\n' "$VERSION" >/dev/tty
- printf '1) 安装  2) 更新  3) 查看状态  4) 卸载（保留配置）  5) 端口管理  0) 退出\n' >/dev/tty
- read -r -p '请输入 0-5 选择操作（必填，无默认值）：' choice </dev/tty || exit 0
- case "$choice" in 1) MODE=install;; 2) MODE=update;; 3) MODE=status;; 4) MODE=uninstall;; 5) MODE=ports;; 0) exit 0;; *) echo '选择无效，请输入 0-5。' >&2; exit 2;; esac
+ printf '1) 安装  2) 更新  3) 查看状态  4) 卸载（保留配置）  5) 端口管理  6) 设置/修改管理域名  0) 退出\n' >/dev/tty
+ read -r -p '请输入 0-6 选择操作（必填，无默认值）：' choice </dev/tty || exit 0
+ case "$choice" in 1) MODE=install;; 2) MODE=update;; 3) MODE=status;; 4) MODE=uninstall;; 5) MODE=ports;; 6) MODE=domain;; 0) exit 0;; *) echo '选择无效，请输入 0-6。' >&2; exit 2;; esac
 fi
+domain_menu() (
+ [[ $EUID == 0 ]] || { echo '管理域名设置请使用 sudo https domain。' >&2; exit 1; }
+ [[ -x /opt/https-assistant/bin/https-assistant && -f /var/lib/https-assistant/data/config.json ]] || { echo '请先安装本工具。' >&2; exit 1; }
+ local installed_version
+ installed_version=$(/opt/https-assistant/bin/https-assistant version) || exit 1
+ case "$installed_version" in 0.[012].*|0.3.0|0.3.1) echo '管理域名设置需要 0.3.2 或更新版本，请先运行 https update。' >&2; exit 1;; esac
+ exec 9>/run/https-assistant-install.lock
+ flock -n 9 || { echo '已有安装、更新或域名设置正在执行。' >&2; exit 1; }
+ restart_backend() {
+  local result=$?
+  trap - EXIT INT TERM
+  if ! systemctl start https-assistant.service; then
+   echo '管理后台启动失败，请查看 journalctl --namespace=https-assistant -u https-assistant.service；Caddy业务代理未停止。' >&2
+   exit 1
+  fi
+  local attempt
+  for ((attempt=0; attempt<30; attempt++)); do
+   if curl --fail --silent --max-time 2 http://127.0.0.1:9080/api/session >/dev/null; then exit "$result"; fi
+   sleep 1
+  done
+  echo '管理后台尚未就绪，请检查服务日志；Caddy业务代理继续运行。' >&2
+  exit 1
+ }
+ trap restart_backend EXIT
+ trap 'exit 130' INT
+ trap 'exit 143' TERM
+ echo '管理后台将短暂停止；Caddy业务代理继续运行，SSH隧道配置保留。'
+ systemctl stop https-assistant.service
+ runuser -u https-assistant -- /opt/https-assistant/bin/https-assistant management-domain --data-dir /var/lib/https-assistant/data
+)
+if [[ $MODE == domain ]]; then domain_menu; exit $?; fi
 if [[ $MODE == ports ]]; then ports_menu; exit $?; fi
 if [[ $MODE == status ]]; then
  result=0

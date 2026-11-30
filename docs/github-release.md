@@ -9,7 +9,7 @@ Actions → 手动测试 → Run workflow。使用标准Ubuntu公共runner，无
 ## 手动构建并发布
 
 1. 修改源码、测试并审查，更新源码版本号。
-2. 提交后打同版本标签，例如 `v0.3.1`，推送到仓库。
+2. 提交后打同版本标签，例如 `v0.3.2`，推送到仓库。
 3. Actions → 手动构建并发布安装包 → Run workflow，填写已审查的标签。
 4. 流程检出该标签，执行检查、生成Linux双架构/Windows/源码包及SHA256SUMS，然后发布到Releases。
 

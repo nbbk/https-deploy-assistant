@@ -408,6 +408,7 @@ func restoreBackup(filename, target string) error {
 		}
 	}
 	out.State.Journal = nil
+	out.State.ManagementJournal = nil
 	out.State.AppliedHash = ""
 	for i := range out.State.Jobs {
 		if out.State.Jobs[i].State == "running" || out.State.Jobs[i].State == "queued" {

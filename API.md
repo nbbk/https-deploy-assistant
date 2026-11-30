@@ -1,6 +1,6 @@
 # HTTP API v1（v0.3扩展）
 
-默认本地127.0.0.1:9080；初始化仅CLI，管理域名配置仅CLI。成功`{data:...}`，失败`{error:{code,message}}`。所有写请求需要同源Origin或Referer；登录之外还需要登录Cookie及`X-CSRF-Token`。GET /api/session返回CSRF。请求JSON最大64KiB，上传ZIP256MiB。
+默认本地127.0.0.1:9080；初始化仅CLI，管理域名配置仅 CLI（安装后运行 `https domain`，无对应 HTTP 写接口；网页业务域名配置不改变管理域名）。成功`{data:...}`，失败`{error:{code,message}}`。所有写请求需要同源Origin或Referer；登录之外还需要登录Cookie及`X-CSRF-Token`。GET /api/session返回CSRF。请求JSON最大64KiB，上传ZIP256MiB。
 
 |路径|行为|
 |---|---|

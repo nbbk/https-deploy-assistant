@@ -2,7 +2,7 @@
 
 独立的 Caddy HTTPS 网关与 DNS 管理工具。通过网页管理多个域名和后端服务，支持通用网站与瑜伽系统专用模板。它不依赖宝塔，不安装或改动被代理的业务系统。
 
-当前开发版本：**v0.3.1**（安装器全流程中文提示，可选字段明确说明回车跳过或保留当前值）。新增六项管理流程见[站点配置与日常维护](docs/site-management.md)；已发布版本及安装包以Releases为准。
+当前开发版本：**v0.3.2**（支持安装后通过 `https domain` 或中文菜单 6 设置和更换管理域名）。新增六项管理流程见[站点配置与日常维护](docs/site-management.md)；已发布版本及安装包以Releases为准。
 
 ## 可以做什么
 
@@ -14,19 +14,19 @@
 
 ## 安装与使用
 
-**以 root 登录 Debian/Ubuntu 后，一行启动 v0.3.1 安装（无需 sudo）：**
+**以 root 登录 Debian/Ubuntu 后，一行启动 v0.3.2 安装（无需 sudo）：**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nbbk/https-deploy-assistant/v0.3.1/scripts/bootstrap.sh -o /tmp/https-assistant-install.sh && bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant --version 0.3.1 install
+curl -fsSL https://raw.githubusercontent.com/nbbk/https-deploy-assistant/v0.3.2/scripts/bootstrap.sh -o /tmp/https-assistant-install.sh && bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant --version 0.3.2 install
 ```
 
-安装成功后输入 `https` 打开持久中文菜单（删除 `/tmp` 下载文件后仍可用）；`https status` 查看中文状态，`https ports` 开放单端口、范围或全部端口，可选 TCP/UDP。支持已活跃的 UFW/firewalld，全部端口需明确确认，云安全组另行配置。更新可用 `https --version 0.3.1 update`，卸载用 `https uninstall`；菜单 0 退出，选择必填无默认值。详见下方教程。
+安装成功后输入 `https` 打开持久中文菜单（删除 `/tmp` 下载文件后仍可用）；`https status` 查看中文状态，`https ports` 开放单端口、范围或全部端口，可选 TCP/UDP。支持已活跃的 UFW/firewalld，全部端口需明确确认，云安全组另行配置。更新可用 `https --version 0.3.2 update`，卸载用 `https uninstall`；菜单 0 退出，选择必填无默认值。详见下方教程。
 
 极简系统缺少 curl 时的准备步骤、非 root 用法及更新/卸载命令见[一键安装教程](docs/one-click.md)。
 
 下载对应 Linux 安装包并解压，按[安装教程](docs/installation.md)运行安装器。安装器使用独立的两个 systemd 服务及专用低权限账号，已有80/443占用时停止并提示，不接管已有 Caddy 或宝塔。
 
-管理页面默认只监听本机，先通过 SSH 隧道登录、填写 DNS 连接与站点。正式管理域名由安装器配置并通过 HTTPS 访问。保存站点是草稿；点击“应用”才更改 DNS/网关配置，配置应用成功与证书就绪分别显示。
+管理页面默认只监听本机，先通过 SSH 隧道登录、填写 DNS 连接与站点。正式管理域名可在安装时配置，也可稍后运行 `https domain` 设置或更换；详见[管理域名维护](docs/installation.md#安装后设置或更换管理域名)。网页中的业务站点域名不会自动成为管理域名。保存站点是草稿；点击“应用”才更改 DNS/网关配置，配置应用成功与证书就绪分别显示。
 
 - [完整文档导航](docs/README.md)
 - [自动 DNS 与证书](docs/dns-and-https.md)
@@ -53,7 +53,7 @@ python3 scripts/build-release.py
 
 ## 当前边界
 
-提供 Linux amd64/arm64 部署包和 Windows amd64 本地验证包；正式安装目标是 Linux systemd。v0.2.0 已通过 [GitHub CI](https://github.com/nbbk/https-deploy-assistant/actions/runs/46229305154) 的 test、cloudflare、linux-install 三项检查：在真实 Ubuntu 24.04 临时运行器上完成 systemd 安装、登录、服务重启、更新与卸载；隔离 Caddy 测试覆盖真实 TLS、代理和恢复。详见[当前验收结果](docs/validation.md)。
+提供 Linux amd64/arm64 部署包和 Windows amd64 本地验证包；正式安装目标是 Linux systemd。v0.2.0 已通过 [GitHub CI](https://github.com/nbbk/https-deploy-assistant/actions/runs/46229305154) 的 test、cloudflare、linux-install 三项检查：在真实 Ubuntu 24.04 临时运行器上完成 systemd 安装、登录、服务重启、更新与卸载；隔离 Caddy 测试覆盖真实 TLS、代理和恢复。详见[分版本验收结果](docs/validation.md)。
 
 Cloudflare 真实 A/AAAA 生命周期和 Pebble HTTP-01/自动续期是 v0.1.0 的历史验证；当时的随机子域记录、临时凭据和测试数据库已清理，不代表 v0.2.0 已重新执行公网验收。当前新增 DNS 服务商及阿里云、七牛 Kodo/R2/S3 远程存储采用协议合同测试；Cloudflare 公网 Worker、自定义域名绑定及免费方案 CPU 用量尚未实测。未签发公网受信任证书，也未把测试根证书安装到系统信任库。
 

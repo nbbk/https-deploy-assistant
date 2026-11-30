@@ -408,6 +408,7 @@ func (a *App) restoreOnline(file string, b []byte) error {
 	}
 	after.AppliedHash = configHash(raw)
 	after.Journal = nil
+	after.ManagementJournal = nil
 	after.Jobs = nil
 	j := RestoreJournal{before, after, oldRaw, raw}
 	jb, _ := json.Marshal(j)
