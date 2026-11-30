@@ -1,12 +1,22 @@
 #!/usr/bin/env bash
-# Destructive to this tool's installation only; refuses anything except a fresh hosted CI runner.
+# Changes tool-owned paths and shared directory modes; requires a fresh hosted CI runner.
 set -Eeuo pipefail
 umask 077
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && $EUID == 0 ]] || { echo 'Requires sudo on a disposable GitHub-hosted Actions runner.' >&2; exit 2; }
 [[ -d /run/systemd/system && ! -e /opt/https-assistant && ! -e /var/lib/https-assistant ]] || { echo 'Needs fresh systemd runner.' >&2; exit 2; }
-# Preserve the hosted image's administrator-managed installation directories.
+# Some hosted images make /opt and /usr/local/bin world-writable.
+# Prepare these CI fixture paths; the installer must preserve the resulting modes.
+printf 'Command parent permissions before CI preparation:\n'
+stat -c '%n uid=%u gid=%g mode=%a' /opt /usr /usr/local /usr/local/bin
+for path in /opt /usr /usr/local /usr/local/bin; do
+ [[ -d $path && ! -L $path && $(stat -c '%u' "$path") == 0 ]] || { echo "Unsafe hosted-runner directory: $path" >&2; exit 2; }
+done
+for path in /opt /usr/local/bin; do
+ perms=$(stat -c '%a' "$path")
+ if (( (8#$perms & 002) != 0 )); then chmod 0755 -- "$path"; fi
+done
 command_parent_modes=$(stat -c '%n uid=%u gid=%g mode=%a' /opt /usr /usr/local /usr/local/bin)
-printf 'Command parent permissions before installation:\n%s\n' "$command_parent_modes"
+printf 'Prepared command parent permissions before installation:\n%s\n' "$command_parent_modes"
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 WORK=$(mktemp -d "${RUNNER_TEMP:?}/https-linux-smoke.XXXXXXXX")
 cleanup() {
