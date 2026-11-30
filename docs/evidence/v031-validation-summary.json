@@ -1,0 +1,41 @@
+{
+  "version": "0.3.1",
+  "recordedAtUTC": "2026-11-30T07:56:51.666625+00:00",
+  "productSourceCommit": "a9a5316b41d5090f3aea60eb60ec4db38bd0b5f2",
+  "localContracts": {
+    "installer": 37,
+    "ports": 23,
+    "bootstrap": 9,
+    "status": "passed",
+    "scope": "mocked OS/systemd/permissions/link operations and firewall commands; no host firewall changes"
+  },
+  "ci": {
+    "runId": "46376889242",
+    "url": "https://github.com/nbbk/https-deploy-assistant/actions/runs/46376889242",
+    "jobs": {
+      "linux-install": "success",
+      "cloudflare": "success",
+      "test": "success"
+    },
+    "linuxInstallJobId": "141706398476",
+    "ufwDryRun": "passed: prepend allow 1:65535/tcp and 8000:8010/udp; syntax validation only, no rule changes",
+    "conclusion": "success"
+  },
+  "limitations": [
+    "Local Windows link and permission checks are mocked; real Linux CI verifies link target and root/0755 ownership/mode",
+    "Management script write-failure rollback is covered by local contract, not separately injected in Linux CI",
+    "UFW validation uses dry-run only; no host ports opened; no real firewalld daemon validation",
+    "No new real-domain or public CA validation"
+  ],
+  "ciPreparation": "Disposable runner /opt and /usr/local/bin were world-writable (0777); CI preparation tightens them to 0755. Product preserves root-owned shared-directory group write and does not change user global permissions.",
+  "sourceSHA256": {
+    "scripts/bootstrap.sh": "4e112f7debcc76cf996573d9c61552a77d48ec71d0423c315d51bd2c85e8c64e",
+    "scripts/install.sh": "a8d25639bc616fdc1ff9f7e0e9dea83845854524abf7c3697957d2b96049fd6c",
+    "scripts/uninstall.sh": "43b8cbef615ab788ca2456656219db80064d051378f0977be267db475a808cd6",
+    "tests/integration/installer_contract.py": "9b6905290afebb600c054b700cc1f62b89ce605a17e0e7db7ba2c6a64bb6336b",
+    "scripts/tests/ports_contract.py": "84b7634485f5ccc7bdc8c25954e1b88cc72c125b808b997b1d0baee66e57f4d8",
+    "scripts/tests/bootstrap_contract.py": "c97a890151c80636f1758f94d364f15e246a7cc182ce427afbb06b2c500f71e7",
+    "scripts/tests/linux-install-smoke.sh": "1be5450f675e2ba8289290d0e61d7e7df1af34b7e377d7e8f819d4cf841a887d",
+    ".github/workflows/ci.yml": "393a607617a7b6efe05a5a9968c369ec3f450e0ee07d65c2d1a671d0635467ea"
+  }
+}
