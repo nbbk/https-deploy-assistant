@@ -2,7 +2,7 @@
 
 独立的 Caddy HTTPS 网关与 DNS 管理工具。通过网页管理多个域名和后端服务，支持通用网站与瑜伽系统专用模板。它不依赖宝塔，不安装或改动被代理的业务系统。
 
-当前开发版本：**v0.3.0**。新增六项管理流程见[站点配置与日常维护](docs/site-management.md)；已发布版本及安装包以Releases为准。
+当前开发版本：**v0.3.1**（安装器全流程中文提示，可选字段明确说明回车跳过或保留当前值）。新增六项管理流程见[站点配置与日常维护](docs/site-management.md)；已发布版本及安装包以Releases为准。
 
 ## 可以做什么
 
@@ -14,11 +14,13 @@
 
 ## 安装与使用
 
-**以 root 登录 Debian/Ubuntu 后，一行启动 v0.3.0 安装（无需 sudo）：**
+**以 root 登录 Debian/Ubuntu 后，一行启动 v0.3.1 安装（无需 sudo）：**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nbbk/https-deploy-assistant/v0.3.0/scripts/bootstrap.sh -o /tmp/https-assistant-install.sh && bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant --version 0.3.0 install
+curl -fsSL https://raw.githubusercontent.com/nbbk/https-deploy-assistant/v0.3.1/scripts/bootstrap.sh -o /tmp/https-assistant-install.sh && bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant --version 0.3.1 install
 ```
+
+安装成功后输入 `https` 打开持久中文菜单（删除 `/tmp` 下载文件后仍可用）；`https status` 查看中文状态，`https ports` 开放单端口、范围或全部端口，可选 TCP/UDP。支持已活跃的 UFW/firewalld，全部端口需明确确认，云安全组另行配置。更新可用 `https --version 0.3.1 update`，卸载用 `https uninstall`；菜单 0 退出，选择必填无默认值。详见下方教程。
 
 极简系统缺少 curl 时的准备步骤、非 root 用法及更新/卸载命令见[一键安装教程](docs/one-click.md)。
 

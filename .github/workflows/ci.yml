@@ -20,6 +20,13 @@ jobs:
       - run: go vet ./...
       - run: node --test web/tests/core.test.cjs
       - run: bash -n scripts/*.sh
+      - run: BASH_EXE=bash python3 scripts/tests/ports_contract.py
+      - name: Validate official UFW range syntax without changing rules
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ufw
+          sudo ufw --dry-run prepend allow 1:65535/tcp
+          sudo ufw --dry-run prepend allow 8000:8010/udp
 
   cloudflare:
     runs-on: ubuntu-latest

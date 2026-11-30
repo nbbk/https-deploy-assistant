@@ -29,7 +29,7 @@ def write(path, text):
 FAKE_APP = r'''#!/usr/bin/env bash
 set -eu
 case "$1" in
- version) echo 0.3.0;;
+ version) echo 0.3.1;;
  init)
  shift; DATA=; CADDY=; DOMAIN=
  while (($#)); do case "$1" in --data-dir) DATA=$2; shift 2;; --caddy-data) CADDY=$2; shift 2;; --management-domain) DOMAIN=$2; shift 2;; --password-stdin) shift;; *) shift 2;; esac; done
@@ -44,6 +44,7 @@ esac
 FAKE_CADDY = '#!/usr/bin/env bash\n[[ $1 == version ]] || exit 1\necho v2.11.9-enhanced-fixture\n'
 
 STUBS = {
+    'mv': '#!/bin/bash\n[[ ${FAKE_COMMAND_RESTORE_FAIL:-0} != 1 || $* != *https.previous* ]] || exit 43\nexec /usr/bin/mv "$@"\n',
     'flock': r'''#!/usr/bin/env bash
 # Serial isolated test invocation; advisory locking is not a Windows fixture assertion.
 [[ $* == '-n 9' ]] || exit 2
@@ -62,7 +63,9 @@ printf '%s\n' "$*" >> "$FAKE_ROOT/chown.log"
 printf '%s\n' "$*" >> "$FAKE_ROOT/chmod.log"
 ''',
     'stat': r'''#!/usr/bin/env bash
-if [[ $# == 3 && $1 == -c && $2 == %a && $3 == "$FAKE_ROOT/password" ]]; then
+if [[ $1 == -c && $2 == %u ]]; then echo 0
+elif [[ $1 == -c && $2 == %a && $3 != "$FAKE_ROOT/password" ]]; then echo 755
+elif [[ $# == 3 && $1 == -c && $2 == %a && $3 == "$FAKE_ROOT/password" ]]; then
  printf '%s\n' "${FAKE_PASSWORD_MODE:-600}"
 else
  exec /usr/bin/stat "$@"
@@ -110,6 +113,7 @@ if ((DIRECTORY)); then
  mkdir -p -- "${ARGS[@]}"
 else
  ((${#ARGS[@]} == 2)) || exit 2
+ [[ ${FAKE_COMMAND_FAIL:-0} != 1 || ${ARGS[1]} != */bin/https.new ]] || exit 42
  cp -- "${ARGS[0]}" "${ARGS[1]}"
 fi
 ''',
@@ -187,11 +191,16 @@ def main():
             assert source.count('[[ $EUID == 0 ]]') == 1, 'Review fixture root-check mapping'
             assert source.count('set -Eeuo pipefail') == 1, 'Review fixture PATH injection'
             source = source.replace('[[ $EUID == 0 ]]', '[[ true ]]')
+            if os.name == 'nt':
+                # Windows host cannot create POSIX symlinks. Model only the command link;
+                # Linux CI validates the real symlink, owner and permission boundaries.
+                source = source.replace('-L $COMMAND_LINK', '-f $COMMAND_LINK').replace('-L /usr/local/bin/https', '-f /usr/local/bin/https')
             # Git Bash startup prepends its own paths: restore the stubs after shell startup.
             source = source.replace('set -Eeuo pipefail', 'set -Eeuo pipefail\nexport PATH="$FAKE_ROOT/bin:$PATH"')
-            for prefix in ('/etc/', '/run/', '/var/', '/opt/'):
+            for prefix in ('/etc/', '/run/', '/var/', '/opt/', '/usr/local/'):
                 source = source.replace(prefix, bashpath(sandbox) + prefix)
             write(bundle / 'scripts' / filename, source)
+        write(bundle / 'scripts/bootstrap.sh', (ROOT / 'scripts/bootstrap.sh').read_text(encoding='utf-8'))
         for source in (ROOT / 'scripts' / 'systemd').iterdir():
             write(bundle / 'scripts' / 'systemd' / source.name, source.read_text(encoding='utf-8'))
         write(bundle / 'https-assistant', FAKE_APP)
@@ -203,6 +212,9 @@ def main():
             (sandbox / child).mkdir(parents=True, exist_ok=True)
         for stub, text in STUBS.items():
             write(sandbox / 'bin' / stub, text)
+        if os.name == 'nt':
+            write(sandbox / 'bin/ln', '#!/bin/bash\n[[ ${FAKE_LINK_FAIL:-0} != 1 ]] || exit 44\n[[ $1 == -s && $2 == -- ]] || exit 2\nprintf "%s\\n" "$3" > "$4"\n')
+            write(sandbox / 'bin/readlink', '#!/bin/bash\ncat -- "$1"\n')
         write(sandbox / 'password', 'a-valid-test-password\n')
         env = os.environ.copy()
         env['FAKE_ROOT'] = bashpath(sandbox)
@@ -240,15 +252,27 @@ def main():
         writable_paths = [path for line in backend_unit.splitlines() if line.startswith('ReadWritePaths=') for path in line.split('=', 1)[1].split()]
         check('backend unit does not bind-mount Caddy runtime directory (static)', '/var/lib/https-assistant' in writable_paths and all('/run/https-assistant' not in path for path in writable_paths))
         check('Caddy unit preserves its runtime directory across restart (static)', 'RuntimeDirectory=https-assistant' in caddy_unit.splitlines() and 'RuntimeDirectoryPreserve=restart' in caddy_unit.splitlines())
+        # Execute the real interactive prompt block with an empty-answer read stub.
+        # No installer OS commands run here; this checks prompt text and fallback values.
+        installer = (ROOT / 'scripts/install.sh').read_text(encoding='utf-8')
+        prompts = installer.split('if ((INTERACTIVE)); then\n', 1)[1].split('\nWORK=', 1)[0]
+        for label, email, domain, expected in (
+            ('empty optional defaults', '', '', ('直接回车跳过', '稍后通过 SSH 隧道访问')),
+            ('prefilled optional defaults', 'admin@example.com', 'manage.example.com', ('保留当前值 admin@example.com', '保留当前值 manage.example.com')),
+        ):
+            prompt_script = 'read() { printf "%s\\n" "$3"; ANSWER=; }; USERNAME=admin; EMAIL="$1"; DOMAIN="$2"; if true; then\n' + prompts + '\nprintf "values=%s|%s|%s\\n" "$USERNAME" "$EMAIL" "$DOMAIN"'
+            output = subprocess.run([args.bash, '-c', prompt_script, 'prompts', email, domain], capture_output=True, text=True, encoding='utf-8', timeout=10)
+            check(label + ' explain Enter and preserve actual defaults', output.returncode == 0 and '直接回车使用默认值 admin' in output.stdout and all(text in output.stdout for text in expected) and f'values=admin|{email}|{domain}' in output.stdout)
+        check('password prompts explain mandatory hidden input and confirmation (static)', '管理员密码（必填，至少 12 字符，输入时不显示字符）' in installer and '再次输入管理员密码（必填，输入时不显示字符）' in installer)
         result['sourceSHA256'] = {path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest() for path in ('scripts/install.sh', 'scripts/uninstall.sh', 'scripts/systemd/https-assistant.service', 'scripts/systemd/https-assistant-caddy.service', 'tests/integration/installer_contract.py')}
         box, bundle, execute = setup('bundle-integrity')
         write(bundle / 'caddy', FAKE_CADDY + '# tampered\n')
         output = execute('tampered-caddy')
-        check('Caddy checksum mismatch rejects before persistent changes', output.returncode != 0 and 'Caddy checksum mismatch' in output.stderr and no_install(box))
+        check('Caddy checksum mismatch rejects before persistent changes', output.returncode != 0 and 'Caddy SHA256 校验失败' in output.stderr and no_install(box))
         checksum(bundle)
         (bundle / 'licenses/Caddy-LICENSE.txt').unlink()
         output = execute('missing-license')
-        check('missing bundled Caddy license rejects before persistent changes', output.returncode != 0 and 'licenses missing' in output.stderr and no_install(box))
+        check('missing bundled Caddy license rejects before persistent changes', output.returncode != 0 and '缺少内置增强 Caddy 或许可证文件' in output.stderr and no_install(box))
         box, bundle, execute = setup('invalid-input')
         write(box / 'password', 'short\n')
         output = execute('invalid-password')
@@ -258,35 +282,55 @@ def main():
         output = execute('invalid-domain', ['--management-domain', 'invalid'])
         check('invalid management domain remains retryable without persistent state', output.returncode != 0 and 'Injected CLI validation rejection' in output.stderr and no_install(box))
         output = execute('unsafe-password-mode', changes={'FAKE_PASSWORD_MODE': '644'})
-        check('password-file permission check rejects group/world access', output.returncode != 0 and 'permissions must be 600' in output.stderr and no_install(box))
+        check('password-file permission check rejects group/world access', output.returncode != 0 and '权限必须为 600' in output.stderr and no_install(box))
         output = execute('corrected-install')
         check('corrected input can retry and finish installation', output.returncode == 0 and (box / 'backend-active').exists() and (box / 'caddy-active').exists())
         check('fresh install includes bundled gateway and license', (box / 'opt/https-assistant/bin/caddy').read_bytes() == (bundle / 'caddy').read_bytes() and (box / 'opt/https-assistant/licenses/Caddy-LICENSE.txt').read_bytes() == (bundle / 'licenses/Caddy-LICENSE.txt').read_bytes())
+        command = box / 'opt/https-assistant/bin/https'
+        command_link = box / 'usr/local/bin/https'
+        check('fresh install persists management command independently of download path', command.read_bytes() == (bundle / 'scripts/bootstrap.sh').read_bytes() and command_link.exists())
         install_log = (box / 'install.log').read_text(encoding='utf-8')
         check('private data and account-owned directory modes are requested', '-d -m 0700 -o https-assistant -g https-assistant' in install_log and '-d -m 0750 -o https-assistant -g https-assistant' in install_log and '0600 ' in (box / 'chmod.log').read_text(encoding='utf-8'))
         binary = box / 'opt' / 'https-assistant' / 'bin' / 'https-assistant'
         existing = binary.read_bytes()
         output = execute('repeat-install')
-        check('repeat installation refuses existing state', output.returncode != 0 and 'Existing installation found' in output.stderr and binary.read_bytes() == existing)
+        check('repeat installation refuses existing state', output.returncode != 0 and '发现已有安装' in output.stderr and binary.read_bytes() == existing)
         write(box / 'var/lib/https-assistant/data/preserved-site', 'keep-sites-and-secrets\n')
         write(box / 'var/lib/https-assistant/caddy/preserved-certificate', 'test-certificate-state\n')
         before = state_files(box)
         caddy_before = (box / 'opt/https-assistant/bin/caddy').read_bytes()
+        write(bundle / 'scripts/bootstrap.sh', (bundle / 'scripts/bootstrap.sh').read_text(encoding='utf-8') + '\n# COMMAND_UPDATED\n')
         write(bundle / 'https-assistant', FAKE_APP + '\n# SUCCESSFUL_UPDATE=1\n')
         write(bundle / 'caddy', FAKE_CADDY + '\n# SUCCESSFUL_CADDY_UPDATE=1\n')
         checksum(bundle)
         output = execute('successful-update', ['--update'])
         check('successful update replaces both binaries and preserves data and certificates', output.returncode == 0 and binary.read_bytes() == (bundle / 'https-assistant').read_bytes() and state_files(box) == before and (box / 'opt/https-assistant/bin/caddy').read_bytes() == (bundle / 'caddy').read_bytes() != caddy_before)
+        check('successful update synchronizes management script', command.read_bytes() == (bundle / 'scripts/bootstrap.sh').read_bytes())
         caddy_before = (box / 'opt/https-assistant/bin/caddy').read_bytes()
         existing = binary.read_bytes()
+        command_before = command.read_bytes()
+        write(bundle / 'scripts/bootstrap.sh', command_before.decode('utf-8') + '\n# FAILED_COMMAND_UPDATE\n')
+        write(bundle / 'https-assistant', FAKE_APP + '\n# COMMAND_FAILURE_NEW_APP\n')
+        write(bundle / 'caddy', FAKE_CADDY + '\n# COMMAND_FAILURE_NEW_CADDY\n')
+        checksum(bundle)
+        output = execute('command-write-failed-update', ['--update'], {'FAKE_COMMAND_FAIL': '1'})
+        check('command installation failure rolls back both binaries and retains old command', output.returncode != 0 and command.read_bytes() == command_before and binary.read_bytes() == existing and (box / 'opt/https-assistant/bin/caddy').read_bytes() == caddy_before and command_link.exists())
+        if os.name == 'nt':
+            command_link.unlink()
+            output = execute('command-restore-failed-update', ['--update'], {'FAKE_LINK_FAIL': '1', 'FAKE_COMMAND_RESTORE_FAIL': '1'})
+            previous = command.with_name('https.previous')
+            check('command rollback failure preserves recovery copy and still restores both binaries', output.returncode != 0 and '继续恢复后台与网关' in output.stderr and previous.read_bytes() == command_before and binary.read_bytes() == existing and (box / 'opt/https-assistant/bin/caddy').read_bytes() == caddy_before)
+            command.write_bytes(previous.read_bytes()); previous.unlink()
+            write(command_link, bashpath(command) + '\n')
+        write(bundle / 'caddy', caddy_before.decode('utf-8'))
         write(bundle / 'https-assistant', FAKE_APP + '\n# BROKEN_UPDATE=1\n')
         checksum(bundle)
         output = execute('restart-failed-update', ['--update'])
-        check('failed update restores previous binary and restarts it', output.returncode != 0 and 'Update failed; previous assistant and Caddy binaries restored' in output.stderr and binary.read_bytes() == existing and (box / 'opt/https-assistant/bin/caddy').read_bytes() == caddy_before and (box / 'backend-active').exists() and (box / 'caddy-active').exists() and 'gateway=1 backend=1' in output.stderr and state_files(box) == before)
+        check('failed update restores previous binary and restarts it', output.returncode != 0 and '更新失败；已恢复上一版本的本工具和 Caddy 程序' in output.stderr and binary.read_bytes() == existing and (box / 'opt/https-assistant/bin/caddy').read_bytes() == caddy_before and (box / 'backend-active').exists() and (box / 'caddy-active').exists() and 'gateway=1 backend=1' in output.stderr and state_files(box) == before)
         write(bundle / 'https-assistant', FAKE_APP + '\n# UNREADY_UPDATE=1\n')
         checksum(bundle)
         output = execute('unready-update', ['--update'])
-        check('active but HTTP-unready update restores previous working binary', output.returncode != 0 and 'Update failed; previous assistant and Caddy binaries restored' in output.stderr and binary.read_bytes() == existing and (box / 'opt/https-assistant/bin/caddy').read_bytes() == caddy_before and (box / 'backend-active').exists() and (box / 'caddy-active').exists() and 'gateway=1 backend=1' in output.stderr and state_files(box) == before)
+        check('active but HTTP-unready update restores previous working binary', output.returncode != 0 and '更新失败；已恢复上一版本的本工具和 Caddy 程序' in output.stderr and binary.read_bytes() == existing and (box / 'opt/https-assistant/bin/caddy').read_bytes() == caddy_before and (box / 'backend-active').exists() and (box / 'caddy-active').exists() and 'gateway=1 backend=1' in output.stderr and state_files(box) == before)
         for marker in ('BROKEN_CADDY=1', 'UNREADY_CADDY=1'):
             write(bundle / 'https-assistant', FAKE_APP + '\n# NEXT_APP=1\n')
             write(bundle / 'caddy', FAKE_CADDY + '\n# ' + marker + '\n')
@@ -304,16 +348,21 @@ def main():
         check('uninstall requires explicit confirmation', output.returncode != 0 and binary.exists() and (box / 'backend-active').exists())
         output = execute('confirmed-uninstall', ['--confirm'], uninstall=True)
         check('uninstall removes managed services and binaries only', output.returncode == 0 and not binary.exists() and not (box / 'opt/https-assistant/bin/caddy').exists() and not (box / 'backend-active').exists() and not (box / 'caddy-active').exists() and not (box / 'etc/systemd/system/https-assistant.service').exists() and not (box / 'etc/systemd/system/https-assistant-caddy.service').exists())
+        check('uninstall removes owned management command and link', not command.exists() and not command_link.exists())
         check('uninstall preserves data certificates account and other projects', state_files(box) == before and (box / 'account').exists() and (box / 'other-project' / 'database').read_bytes() == other_before)
         box, _, execute = setup('not-ready')
         output = execute('install-not-ready', changes={'FAKE_NOT_READY': '1'})
-        check('startup HTTP readiness failure is reported with retained data', output.returncode != 0 and (box / 'var/lib/https-assistant/data/config.json').exists() and 'HTTP did not become ready' in output.stderr)
+        check('startup HTTP readiness failure is reported with retained data', output.returncode != 0 and (box / 'var/lib/https-assistant/data/config.json').exists() and '管理 HTTP 服务尚未就绪' in output.stderr)
         box, _, execute = setup('occupied')
         output = execute('occupied-port', changes={'FAKE_PORT_BUSY': '1'})
-        check('occupied gateway port rejects without creating account/state', output.returncode != 0 and 'already occupied' in output.stderr and no_install(box))
+        check('occupied gateway port rejects without creating account/state', output.returncode != 0 and '端口已被占用' in output.stderr and no_install(box))
         box, _, execute = setup('other-caddy')
         output = execute('existing-caddy', changes={'FAKE_EXISTING_CADDY': '1'})
-        check('existing Caddy service is not adopted or replaced', output.returncode != 0 and 'does not take it over' in output.stderr and no_install(box))
+        check('existing Caddy service is not adopted or replaced', output.returncode != 0 and '本安装器不会接管' in output.stderr and no_install(box))
+        box, _, execute = setup('command-conflict')
+        write(box / 'usr/local/bin/https', 'third-party-command\n')
+        output = execute('command-conflict')
+        check('third-party command conflict fails before install mutation', output.returncode != 0 and no_install(box) and (box / 'usr/local/bin/https').read_text() == 'third-party-command\n')
         result['status'] = 'passed'
     except Exception as exc:
         result['error'] = str(exc)

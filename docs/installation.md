@@ -17,12 +17,12 @@ v0.3安装包包含本工具、网页、教程与增强Caddy。后者由固定�
 ```bash
 sha256sum -c SHA256SUMS --ignore-missing
 # 解压到普通工作目录，不要解压覆盖现有安装目录。
-tar -xzf https-deploy-assistant-0.3.0-linux-amd64.tar.gz
-cd https-deploy-assistant-0.3.0-linux-amd64
+tar -xzf https-deploy-assistant-0.3.1-linux-amd64.tar.gz
+cd https-deploy-assistant-0.3.1-linux-amd64
 bash scripts/install.sh
 ```
 
-按提示输入管理员名、密码、证书联系邮箱和可选管理域名。密码至少 12 字节；密码不出现在进程参数、输出或日志中。管理员密码不会代替云服务 API 凭据。
+安装器使用中文提示。按提示依次输入管理员名（直接回车使用默认值 admin）、证书联系邮箱和管理域名（均可直接回车跳过；预填参数时回车保留当前值），再输入并确认管理员密码（必填，输入时不显示字符）。密码至少 12 字节；密码不出现在进程参数、输出或日志中。管理员密码不会代替云服务 API 凭据。
 
 管理域名可以先留空，先通过 SSH 隧道配置业务站点；若填写，必须先把该管理域名的 DNS 指向本服务器并放行公网 80/443。管理域名配置是安装参数，首版不提供网页改管理域名功能。不要填写别人的域名。
 
@@ -102,3 +102,15 @@ bash scripts/install.sh
 ```
 
 如果 `userdel` 提示账号仍被进程使用，先核对并停止本工具的残余进程，不要强制删除或终止其他应用。重装会建立新账号和新空配置；要恢复原站点，再按[恢复教程](operations.md)恢复 ZIP。旧目录可能仍归旧 UID 所有；只在确认恢复范围后调整其权限，不向其他用户开放整个备份目录。
+
+## 持久管理命令与端口菜单
+
+安装或更新成功后，输入 `https` 打开中文菜单：1 安装、2 更新、3 状态、4 卸载、5 端口管理、0 退出。菜单回车不执行操作；输入必填项时提示明确默认值。也可以运行 `https --help`、`https status`、`https ports`、`https --version 0.3.1 update` 和 `https uninstall`。更新版本号按 Releases 选择；不指定时使用此脚本内置版本。修改系统需要 root（普通用户加 sudo）。
+
+命令保存在 `/opt/https-assistant/bin/https`，`/usr/local/bin/https` 指向它；删除 `/tmp` 下载脚本后仍可使用。菜单、帮助、状态和端口管理不下载文件；安装、更新和卸载复用下载校验流程，需要网络。同名第三方命令不会被覆盖。更新同时替换管理脚本，失败回退旧脚本及后台/Caddy；卸载只删除本工具标记的命令。
+
+端口菜单可开放单个端口、正序范围或全部 1-65535 端口，选择 TCP、UDP 或两者（协议选择直接回车默认两者）；范围使用 `8000-8010`，端口限 1-65535。确认输入 `yes` 才添加规则，其余输入或 EOF 取消。全部端口会明确提示扩大暴露范围，仅需一次确认。此功能不修改服务监听地址，不清空规则，不停用防火墙，也不处理云安全组；云安全组需在云平台另行配置。
+
+仅支持已活跃的 UFW 或 firewalld；两者同时活跃时先自行解决冲突。没有检测到受支持的活跃管理器并不代表没有防火墙，可能由 nftables/iptables 或其他工具管理，请由管理员按对应文档处理；脚本不会自动安装或启用防火墙。firewalld 显示实际活跃 zone，单个自动选用，多个输入编号（回车使用显示的第 1 个），没有活跃 zone 时停止。UFW 使用 prepend allow 添加规则，不读取或更改默认入站策略。firewalld 规则分别写入同一 zone 的运行时与永久配置，不执行 reload；失败会提示可能已生效部分，请核查后重试。重复添加相同规则可重试，规则添加成功不代表外网已连通。管理端口 9080 仍仅监听本机，请继续通过 SSH 隧道访问。
+
+参数依据：[UFW 手册](https://manpages.ubuntu.com/manpages/bionic/man8/ufw.8.html)、[firewalld 开放端口](https://firewalld.org/documentation/howto/open-a-port-or-service.html)、[firewall-cmd 手册](https://firewalld.org/documentation/man-pages/firewall-cmd.html)。

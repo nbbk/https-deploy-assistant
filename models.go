@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const Version = "0.3.0"
+const Version = "0.3.1"
 const backupFormat = "https-assistant-gateway-v1"
 
 type Config struct {

@@ -10,7 +10,7 @@ async function login(){const x=await call('/login','POST',{username:'admin',pass
 async function drain(){for(let n=0;n<8;n++){const s=await call('/status');if(s.d.restoreTask?.state==='completed')return;const r=await call('/backup/restore/resume','POST',{});assert.ok(r.r.ok,JSON.stringify(r.v));}throw Error('restore not completed');}
 let x=await call('/backup/recovery-before/download');check(x.r.status===401,'recovery-before unauthenticated download blocked');
 await login();check(!!cookie&&!!csrf,'real access-key session');
-x=await call('/session');check(x.d.version==='0.3.0','API reports v0.3.0');
+x=await call('/session');check(x.d.version==='0.3.1','API reports v0.3.1');
 const suffix=Date.now().toString(36),s={name:'v3 smoke',domains:['smoke-'+suffix+'.example.com'],upstream:'https://example.com',template:'yoga',enabled:false,routes:[{id:'',pathPrefix:'/api',upstream:'https://api.example.net',enabled:true,stripPrefix:false}]};
 x=await call('/sites','POST',s);check(x.r.ok&&x.d.routes[0].id,'saved route generates stable ID');const id=x.d.id;
 x=await call('/sites/'+id+'/apply','POST',{});check(x.r.ok&&x.d.state==='succeeded','disabled draft applies without external DNS writes');
