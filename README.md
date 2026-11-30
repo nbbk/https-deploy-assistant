@@ -14,6 +14,14 @@
 
 ## 安装与使用
 
+**以 root 登录 Debian/Ubuntu 后，一行启动 v0.3.0 安装（无需 sudo）：**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nbbk/https-deploy-assistant/v0.3.0/scripts/bootstrap.sh -o /tmp/https-assistant-install.sh && bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant --version 0.3.0 install
+```
+
+极简系统缺少 curl 时的准备步骤、非 root 用法及更新/卸载命令见[一键安装教程](docs/one-click.md)。
+
 下载对应 Linux 安装包并解压，按[安装教程](docs/installation.md)运行安装器。安装器使用独立的两个 systemd 服务及专用低权限账号，已有80/443占用时停止并提示，不接管已有 Caddy 或宝塔。
 
 管理页面默认只监听本机，先通过 SSH 隧道登录、填写 DNS 连接与站点。正式管理域名由安装器配置并通过 HTTPS 访问。保存站点是草稿；点击“应用”才更改 DNS/网关配置，配置应用成功与证书就绪分别显示。
@@ -51,7 +59,7 @@ Cloudflare 真实 A/AAAA 生命周期和 Pebble HTTP-01/自动续期是 v0.1.0 �
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/nbbk/https-deploy-assistant)
 
-按钮使用完整仓库；首次需要登录Cloudflare/GitHub并填写自己的Secrets。公开仓库推送完成后入口生效。
+按钮使用完整仓库；首次需要登录Cloudflare/GitHub并填写自己的Secrets。仓库地址为 `nbbk/https-deploy-assistant`。
 
 ## 两种部署
 
@@ -59,4 +67,4 @@ Cloudflare 真实 A/AAAA 生命周期和 Pebble HTTP-01/自动续期是 v0.1.0 �
 - [Cloudflare免费方案及GitHub自动部署](docs/cloudflare-deployment.md)：Workers + D1，须遵守免费额度和CF区域条件。
 - [每家DNS服务商如何获取与填写凭据](docs/providers.md)。
 
-安装包从本仓库Releases获取；发布完成前不要运行指向未发布版本的下载命令。
+安装包从[本仓库 Releases](https://github.com/nbbk/https-deploy-assistant/releases)获取；使用对应已发布版本的下载命令。

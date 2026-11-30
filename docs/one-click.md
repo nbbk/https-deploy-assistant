@@ -8,23 +8,37 @@ Ubuntu 22.04/24.04 或 Debian 12，amd64/arm64，systemd，root/sudo。80/443 �
 
 ## 一条命令启动
 
-仓库发布后，在 GitHub 首页复制实际安装命令。命令中的 `nbbk/https-deploy-assistant` 必须替换为本项目公开仓库路径：
+以下命令适用于已以 root 登录的 Debian/Ubuntu，直接启动安装，无需 sudo。公开仓库为 `nbbk/https-deploy-assistant`：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nbbk/https-deploy-assistant/v0.3.0/scripts/bootstrap.sh -o /tmp/https-assistant-install.sh && sudo bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant --version 0.3.0
+curl -fsSL https://raw.githubusercontent.com/nbbk/https-deploy-assistant/v0.3.0/scripts/bootstrap.sh -o /tmp/https-assistant-install.sh && bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant --version 0.3.0 install
 ```
 
-菜单选择安装、更新、查看状态或卸载。脚本识别CPU，下载指定版本安装包、核对发布的SHA256，再运行包内安装器。校验能发现下载损坏，信任来源仍是仓库与发布者；SHA清单不是独立签名。
+若极简 Debian 提示 `curl: command not found`，先以 root 执行一次准备命令，再运行上面的一行安装：
+
+```bash
+apt-get update && apt-get install -y ca-certificates curl
+```
+
+非 root 且具备 sudo 权限的用户，把一行命令中的 `&& bash` 改为 `&& sudo bash`；下文需要管理员权限的 `bash` 命令也加 `sudo`。root 用户无需安装 sudo。
+
+省略动作可进入菜单，选择安装、更新、查看状态或卸载：
+
+```bash
+bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant --version 0.3.0
+```
+
+脚本识别CPU，下载指定版本安装包、核对发布的SHA256，再运行包内安装器。校验能发现下载损坏，信任来源仍是仓库与发布者；SHA清单不是独立签名。
 
 安装按提示输入管理员名、密码、联系邮箱和可选管理域名。完成后显示账号、访问入口和SSH隧道命令。密码使用刚输入的值，不写日志。管理域名需先解析到服务器；也可先使用SSH隧道登录，再在网页填写业务域名和DNS凭据。
 
 指定动作可直接运行：
 
 ```bash
-sudo bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant --version 0.3.0 install
-sudo bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant --version 0.3.0 update
-sudo bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant status
-sudo bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant --version 0.3.0 uninstall
+bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant --version 0.3.0 install
+bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant --version 0.3.0 update
+bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant status
+bash /tmp/https-assistant-install.sh --repo nbbk/https-deploy-assistant --version 0.3.0 uninstall
 ```
 
 卸载需要终端确认，只移除网关服务与程序，保留配置、证书和业务数据。更新先下载校验，后台未就绪会回退旧程序。高级参数放在 `--` 后，例如 `install -- --email admin@example.com`。下载包手工安装仍保留，见[原生安装教程](installation.md)。
