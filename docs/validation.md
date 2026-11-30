@@ -1,10 +1,18 @@
-# v0.3.2 管理域名验证（进行中）
+# v0.3.2 管理域名验证
 
-本节记录当前候选的已取得证据，历史版本结果保留在下方，不作为 v0.3.2 完整验收结论。
+验收日期：2026-11-30。[CI 运行 46386102939](https://github.com/nbbk/https-deploy-assistant/actions/runs/46386102939) 的 `test`、`cloudflare`、`linux-install` 三项均成功，验证提交为 `e078dfa265428d7511ac9f450e2aec4232c8b39f`。下方历史版本记录保持原样。
 
-本地隔离真实 Caddy/internal TLS 检查已完成两次管理域名设置/切换，验证本机 SNI HTTPS、原账号经本机管理入口登录及运行锁拒绝并行访问。开发回执为 E 盘 `.local/management-domain/real-result.json`；不包含真实公网 DNS、受信任公网证书、服务器 SSH 隧道或 Linux systemd 的端到端验证。其“SSH login”项表示仍可通过本机管理 HTTP 入口用原账号登录，不代表建立过真实 SSH 连接。
+| 范围 | 结果与边界 |
+| --- | --- |
+| 管理域名定向回归 | `go test -run '^TestManagement' -count=1 -v ./...`、`go vet ./...` 通过，覆盖管理域名检查及应用协调 |
+| 隔离真实 Caddy | 完成两次管理域名设置/切换，验证本机 SNI HTTPS、原账号经 loopback 管理入口登录及运行锁拒绝并行访问；使用 internal TLS，不是公网受信任证书 |
+| 真实 Linux CI | Ubuntu 24.04 运行器完成隔离域名切换检查，以及实际 systemd 安装、后台/Caddy 重启、登录、更新、失败回退、卸载保留数据；不代表真实公网域名验收 |
+| 完整 CI | 上述提交的三项检查成功；包含 Go、网页与 Cloudflare 检查，不能冒称为后续提交的 CI |
+| CI 后中文提示修正 | 仅两个证书输出格式串移除英文状态码，探测、内部状态与事务逻辑未改；新增 `TestManagementCertificateChineseOutput`，实际定向运行通过 |
 
-本轮完整测试、独立审查、真实 Linux CI 及发布提交对应关系尚待最终确认。本机证书就绪不能替代公网解析、80/443、Cloudflare 代理或云安全组检查；当前不宣称 v0.3.2 已通过完整 CI，也不宣称断电恢复得到验证。
+CI 之后的中文提示修正与新增测试不属于 `e078dfa`。对应源码 SHA256 与验证范围见[脱敏摘要](evidence/v032-summary.json)；最终发布提交、标签及制包验证须以实际发布记录为准，不能把此前 CI 提交当作最终提交。正式制包仍须完成全量 Go test/vet、Cloudflare 和网页检查及独立发布审查。
+
+开发回执中的“SSH login”表示仍可通过 loopback 管理 HTTP 入口用原账号登录，未建立真实 SSH 隧道。管理命令的证书检查连接本机 Caddy，使用管理域名作为 SNI 并核验证书链；internal TLS 的独立路由测试不会使 CLI 冒称公网证书就绪。未完成真实公网 DNS、受信任公网证书、Cloudflare 代理或云安全组验收，也不宣称断电恢复已验证。
 
 ---
 

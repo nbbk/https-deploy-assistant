@@ -196,9 +196,9 @@ func (a *App) managementCertificate(output io.Writer) {
 	certs := a.probeCertificatesAt(ctx, Site{Domains: []string{a.cfg.ManagementDomain}}, net.JoinHostPort("127.0.0.1", fmt.Sprint(a.cfg.HTTPSPort)))
 	for _, cert := range certs {
 		if cert.Status == "ready" || cert.Status == "expiring" {
-			fmt.Fprintf(output, "本机Caddy当前提供的证书：%s；%s\n", cert.Status, cert.Message)
+			fmt.Fprintf(output, "本机Caddy当前提供的证书：%s\n", cert.Message)
 		} else {
-			fmt.Fprintf(output, "证书尚未确认就绪（%s）：%s；配置应用不代表证书签发成功。\n", cert.Status, cert.Message)
+			fmt.Fprintf(output, "证书尚未确认就绪：%s；配置应用不代表证书签发成功。\n", cert.Message)
 		}
 	}
 }

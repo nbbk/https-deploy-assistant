@@ -1,0 +1,33 @@
+{
+  "version": "0.3.2",
+  "date": "2026-11-30",
+  "ci": {
+    "runUrl": "https://github.com/nbbk/https-deploy-assistant/actions/runs/46386102939",
+    "commit": "e078dfa265428d7511ac9f450e2aec4232c8b39f",
+    "jobs": {
+      "test": "success",
+      "cloudflare": "success",
+      "linux-install": "success"
+    }
+  },
+  "postCiDelta": {
+    "scope": "Only two certificate display format strings drop cert.Status; no internal state/probe/transaction change. Added loopback HTTP fixture output test.",
+    "sha256": {
+      "management_domain.go": "9d916326e989a5964bc25c9195cc07883f0bd6e66abf136493ceb029c3a5f66f",
+      "management_domain_test.go": "d5a419b2e75c362bb3b97657807815dde6b3d8c23830dd653b0b9b75303519b9"
+    },
+    "validation": {
+      "command": "go test -run '^TestManagementCertificateChineseOutput$' -count=1 -v ./...",
+      "exit": 0
+    },
+    "sameAsCiCommit": false
+  },
+  "boundaries": [
+    "Local real Caddy/internal TLS, not publicly trusted TLS",
+    "Loopback management login, not a real SSH tunnel",
+    "No live public DNS, Cloudflare proxy, cloud firewall or power-loss validation"
+  ],
+  "releaseCommit": null,
+  "releaseTag": null,
+  "releaseVerification": "Pending final package checks and independent release gate"
+}

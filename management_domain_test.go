@@ -329,3 +329,26 @@ func TestManagementDomainUpstreamConflict(t *testing.T) {
 		}
 	}
 }
+
+func TestManagementCertificateChineseOutput(t *testing.T) {
+	// An HTTP-only loopback fixture cannot supply a TLS certificate.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(400) }))
+	defer server.Close()
+	_, port, err := net.SplitHostPort(strings.TrimPrefix(server.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &App{cfg: Config{ManagementDomain: "manage.localhost"}}
+	if _, err = fmt.Sscanf(port, "%d", &a.cfg.HTTPSPort); err != nil {
+		t.Fatal(err)
+	}
+	var output strings.Builder
+	a.managementCertificate(&output)
+	if !strings.Contains(output.String(), "证书尚未确认就绪") || !strings.Contains(output.String(), "配置应用不代表证书签发成功") {
+		t.Fatal("missing meaningful certificate result", output.String())
+	}
+	if strings.Contains(output.String(), "unavailable") {
+		t.Fatal("internal certificate status leaked", output.String())
+	}
+	t.Log(output.String())
+}
