@@ -4,6 +4,9 @@ set -Eeuo pipefail
 umask 077
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && $EUID == 0 ]] || { echo 'Requires sudo on a disposable GitHub-hosted Actions runner.' >&2; exit 2; }
 [[ -d /run/systemd/system && ! -e /opt/https-assistant && ! -e /var/lib/https-assistant ]] || { echo 'Needs fresh systemd runner.' >&2; exit 2; }
+# Preserve the hosted image's administrator-managed installation directories.
+command_parent_modes=$(stat -c '%n uid=%u gid=%g mode=%a' /opt /usr /usr/local /usr/local/bin)
+printf 'Command parent permissions before installation:\n%s\n' "$command_parent_modes"
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 WORK=$(mktemp -d "${RUNNER_TEMP:?}/https-linux-smoke.XXXXXXXX")
 cleanup() {
@@ -43,6 +46,9 @@ check_command() {
  https status
 }
 check_command
+printf 'Command parent permissions after installation:\n'
+stat -c '%n uid=%u gid=%g mode=%a' /opt /usr /usr/local /usr/local/bin
+[[ $(stat -c '%n uid=%u gid=%g mode=%a' /opt /usr /usr/local /usr/local/bin) == "$command_parent_modes" ]]
 check_login() {
  python3 - "$WORK/password" <<'PY'
 import json,sys,urllib.request

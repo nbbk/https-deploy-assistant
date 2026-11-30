@@ -95,12 +95,16 @@ command_had_target=0
 command_created_link=0
 command_changed=0
 check_command_paths() {
- local path perms
+ local path perms mask
  for path in /opt "$PREFIX" "$PREFIX/bin" /usr /usr/local /usr/local/bin; do
   if [[ -e $path || -L $path ]]; then
    [[ -d $path && ! -L $path && $(stat -c '%u' "$path") == 0 ]] || { echo "命令目录不安全：$path" >&2; return 1; }
    perms=$(stat -c '%a' "$path")
-   (( (8#$perms & 022) == 0 )) || { echo "命令目录不能允许组或其他用户写入：$path" >&2; return 1; }
+   # Existing system installation directories trust their administrator group.
+   # Our private program directories must not be writable by that group.
+   mask=002
+   [[ $path != "$PREFIX" && $path != "$PREFIX/bin" ]] || mask=022
+   (( (8#$perms & 8#$mask) == 0 )) || { echo "命令目录写入权限不安全：$path" >&2; return 1; }
   fi
  done
  if [[ -e $COMMAND_TARGET || -L $COMMAND_TARGET ]]; then
@@ -134,7 +138,7 @@ rollback_command() {
  return "$failed"
 }
 install_command() {
- install -d -m 0755 /usr/local/bin || return 1
+ if [[ ! -d /usr/local/bin ]]; then install -d -m 0755 /usr/local/bin || return 1; fi
  if ((command_had_target)); then install -m 0755 "$COMMAND_TARGET" "$COMMAND_TARGET.previous" || return 1; fi
  install -m 0755 -o root -g root "$ROOT/scripts/bootstrap.sh" "$COMMAND_TARGET.new" || return 1
  mv -f -- "$COMMAND_TARGET.new" "$COMMAND_TARGET" || return 1

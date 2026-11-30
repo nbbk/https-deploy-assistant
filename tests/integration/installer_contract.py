@@ -64,7 +64,8 @@ printf '%s\n' "$*" >> "$FAKE_ROOT/chmod.log"
 ''',
     'stat': r'''#!/usr/bin/env bash
 if [[ $1 == -c && $2 == %u ]]; then echo 0
-elif [[ $1 == -c && $2 == %a && $3 != "$FAKE_ROOT/password" ]]; then echo 755
+elif [[ $1 == -c && $2 == %a && $3 == "$FAKE_ROOT/opt/https-assistant"* ]]; then echo "${FAKE_OWNED_MODE:-755}"
+elif [[ $1 == -c && $2 == %a && $3 != "$FAKE_ROOT/password" ]]; then echo "${FAKE_SYSTEM_MODE:-755}"
 elif [[ $# == 3 && $1 == -c && $2 == %a && $3 == "$FAKE_ROOT/password" ]]; then
  printf '%s\n' "${FAKE_PASSWORD_MODE:-600}"
 else
@@ -363,6 +364,17 @@ def main():
         write(box / 'usr/local/bin/https', 'third-party-command\n')
         output = execute('command-conflict')
         check('third-party command conflict fails before install mutation', output.returncode != 0 and no_install(box) and (box / 'usr/local/bin/https').read_text() == 'third-party-command\n')
+        box, _, execute = setup('shared-system-parent')
+        (box / 'usr/local/bin').mkdir(parents=True)
+        output = execute('system-2775', changes={'FAKE_SYSTEM_MODE': '2775'})
+        check('root managed system directories accept 2775 without changing existing directory mode', output.returncode == 0 and ('-d -m 0755 ' + bashpath(box / 'usr/local/bin')) not in (box / 'install.log').read_text(encoding='utf-8'))
+        output = execute('owned-775', ['--update'], {'FAKE_OWNED_MODE': '775'})
+        check('owned program directories still reject group writable 775', output.returncode != 0 and '命令目录写入权限不安全' in output.stderr)
+        box, _, execute = setup('world-writable-parent')
+        (box / 'usr/local/bin').mkdir(parents=True)
+        output = execute('system-777', changes={'FAKE_SYSTEM_MODE': '777'})
+        check('world writable system directory rejected before install mutation', output.returncode != 0 and no_install(box))
+        check('command parents still reject symlinks (static; Linux CI verifies real directory layout)', '[[ -d $path && ! -L $path && $(stat -c' in installer)
         result['status'] = 'passed'
     except Exception as exc:
         result['error'] = str(exc)
